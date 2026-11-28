@@ -1,6 +1,7 @@
 import { level as l0 } from './l000/config.js';
-// Реестр уровней (4.9). Порядок = карточки терминала. byId для engine/doctor.
-export const levels = [l0];
+import { level as l1 } from './l100/config.js';
+import { level as l2 } from './l200/config.js';
+export const levels = [l0, l1, l2];
 export const abyss = {
   id: 'abyss', name: 'Бездна', chunked: true, danger: 'MAX',
   tags: 'бесконечность, стихии глубины, без финала',
@@ -14,6 +15,6 @@ export const abyss = {
     entityType: 'none', entitySpeed: 0, openSky: false, water: false
   }
 };
-export const byId = { l0, abyss };
+export const byId = { l0, l1, l2, abyss };
 globalThis.__BR_LEVELS__ = levels;
 globalThis.__BR_BYID__ = byId;

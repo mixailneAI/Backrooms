@@ -1,5 +1,5 @@
 {
-  "version": "79c3e4bf35",
+  "version": "4e23b59b1d",
   "files": [
     "./",
     "./index.html",
@@ -34,6 +34,10 @@
     "./levels/all.js",
     "./levels/l000/build.js",
     "./levels/l000/config.js",
+    "./levels/l100/build.js",
+    "./levels/l100/config.js",
+    "./levels/l200/build.js",
+    "./levels/l200/config.js",
     "./sw.js",
     "./game.html",
     "./vendor/three.module.js",

@@ -1,9 +1,9 @@
 export function build(w, seed, pal) {
-   const sign = (o) => { if (typeof w.sign === 'function') w.sign(o); };
   const p = pal || {};
   const wallPal = p.wall || {};
   const floorPal = p.floor || {};
   const ceilPal = p.ceiling || {};
+  const sign = (o) => { if (typeof w.sign === 'function') w.sign(o); };
   w.perimeter({ w: 24, d: 24, palette: wallPal });
   w.floor({ x: 0, z: 0, w: 24, d: 24, type: 'carpet', palette: floorPal });
   w.ceiling({ x: 0, z: 0, w: 24, d: 24, type: 'ceiling', palette: ceilPal });
@@ -17,10 +17,12 @@ export function build(w, seed, pal) {
   w.box({ x: 0, z: -8, w: 0.5, d: 8, palette: wallPal });
   w.box({ x: 0, z: 8, w: 0.5, d: 8, palette: wallPal });
   sign({ x: 9, z: 8.55, y: 2.35, rot: Math.PI, text: 'ВЫХОД', color: '#7fff9f', w: 1.3, h: 0.55 });
-   sign({ x: -5, z: 2.55, y: 1.9, rot: 0, text: '→', color: '#ffcf4a' });
-   sign({ x: 0.55, z: 2, y: 1.9, rot: Math.PI / 2, text: '→', color: '#ffcf4a' });
-   w.spawn({ x: -9, z: -9 });
+  sign({ x: -5, z: 2.55, y: 1.9, rot: 0, text: '→', color: '#ffcf4a' });
+  sign({ x: 0.55, z: 2, y: 1.9, rot: Math.PI / 2, text: '→', color: '#ffcf4a' });
+  w.spawn({ x: -9, z: -9 });
   w.exit({ id: 'exit0', x: 9, z: 9, data: { kind: 'frame' } });
+  w.exit({ id: 'exit_l2', x: -9, z: 9, color: '#7fdfff', data: { kind: 'frame', next: 'l2' } });
+  w.exit({ id: 'exit_abyss', x: 9, z: -9, color: '#ff6a4a', data: { kind: 'frame', next: 'abyss' } });
   w.item({ id: 'water0', x: -5, z: 0, color: '#bfefff', data: { kind: 'bottle', water: 1 } });
   w.note({ id: 'note0', x: -5, z: 3, color: '#fff2b0', data: { kind: 'paper', loreIndex: 0 } });
   w.item({ id: 'food0', x: -8, z: 1, color: '#c98a3a', data: { kind: 'food', count: 1 } });

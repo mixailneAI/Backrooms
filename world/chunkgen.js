@@ -22,6 +22,8 @@ export function chunkLayout(seed, cx, cz) {
   const r = prng('chunk|' + key);
   const walls = new Uint8Array(CHUNK * CHUNK).fill(1);
   const rooms = [];
+  const anomaly = r.chance(0.07);
+  if (anomaly) { carveRect(walls, 2, 2, 12, 12); rooms.push({ x: 8, z: 8 }); }
   const count = 3 + r.int(3);
   for (let i = 0; i < count; i++) {
     const w = 3 + r.int(4), h = 3 + r.int(4);
