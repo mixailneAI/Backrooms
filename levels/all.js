@@ -3,8 +3,8 @@ import { level as l1 } from './l100/config.js';
 import { level as l2 } from './l200/config.js';
 export const levels = [l0, l1, l2];
 export const abyss = {
-  id: 'abyss', name: 'Бездна', chunked: true, danger: 'MAX',
-  tags: 'бесконечность, стихии глубины, без финала',
+  id: 'abyss', name: 'Глубина', chunked: true, danger: 'MAX',
+  tags: 'глубина, темнота, ориентирование по звуку',
   seed: 913, sanityDrain: 0.35, ambient: 'deep', stepSurface: 'carpet',
   story: null, lore: [],
   biome: {

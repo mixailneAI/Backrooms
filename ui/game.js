@@ -391,7 +391,9 @@ async function main() {
     game.events.on('door-open', () => { audio.door(); showToast('Дверь открыта', 'door'); });
     game.events.on('noclip-open', () => { audio.noclip(); showToast('Проход открыт', 'door'); });
     game.events.on('win', () => { audio.stopAmbient(); audio.win(); });
-    game.events.on('die', () => { audio.stopAmbient(); audio.die(); });
+    game.events.on('entity-scream', () => audio.scream());
+     game.events.on('entity-knock', () => { audio.knock(); showToast('Ты слышишь стук…', 'danger'); });
+     game.events.on('die', () => { audio.stopAmbient(); audio.die(); });
 
     gestureUnlock(window, () => {
       audio.unlock();
@@ -410,6 +412,7 @@ async function main() {
     initSwUpdate(window, document, 'update-toast');
     window.addEventListener('pagehide', () => {
       game.manualWorld()?.dispose?.();
+      game.entity?.()?.dispose?.();
       game.chunkWorld?.()?.dispose?.();
       audio.dispose?.();
       render.dispose?.();

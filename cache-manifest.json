@@ -1,5 +1,5 @@
 {
-  "version": "4e23b59b1d",
+  "version": "8acc46392e",
   "files": [
     "./",
     "./index.html",
@@ -13,6 +13,7 @@
     "./engine/audio.js",
     "./engine/boot.js",
     "./engine/camera.js",
+    "./engine/entity.js",
     "./engine/game.js",
     "./engine/hud.js",
     "./engine/input.js",

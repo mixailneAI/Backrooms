@@ -5,7 +5,8 @@ import { createInventory } from './inventory.js';
 import { createInteract } from './interact.js';
 import { createLoop } from './loop.js';
 import { manualAdapter, moveWithSlide } from './physics.js';
-import { bus } from '../core/events.js';
+import { createEntity } from './entity.js';
+ import { bus } from '../core/events.js';
 export function createGame(ctx) {
   const { render, save, hud, onState, THREE } = ctx;
   const readSettings = () => save && (typeof save.settings === 'function' ? save.settings() : save.settings) || {};
@@ -15,6 +16,7 @@ export function createGame(ctx) {
   const events = bus();
   let manualWorld = null;
   let chunkWorld = null;
+  let entity = null;
   let colliderAdapter = null;
   let config = null;
   let levelId = null;
@@ -229,6 +231,10 @@ export function createGame(ctx) {
       manualWorld.flush();
       interact.setItems(manualWorld.interactables);
       colliderAdapter = manualAdapter(manualWorld.colliders);
+     if (entity) { entity.dispose(); entity = null; }
+     if ((biome.entityType === 'bacteria' || level.id === 'l0') && render && render.scene) {
+       entity = createEntity(THREE, render.scene, { x: 12, z: 12, speed: biome.entitySpeed || 1.6, onKill: () => die('бактерия'), onScream: () => events.emit('entity-scream'), onKnock: () => events.emit('entity-knock') });
+     }
     }
     const spawn = manualWorld && manualWorld.spawns && manualWorld.spawns[0];
     if (spawn) { camera.setPos(spawn.x, spawn.z); lastStep.x = spawn.x; lastStep.z = spawn.z; }
@@ -276,7 +282,7 @@ export function createGame(ctx) {
     stamina = Math.max(0, Math.min(100, stamina));
     if (stamina <= 0 && (input.sprint || sprintHeld)) setSprint(false);
     const depth = config && config.chunked ? Math.floor(Math.hypot(camera.pos().x, camera.pos().z) / 16) : 0;
-     if (depth && hud && hud.setLevel) hud.setLevel('Бездна · глубина ' + depth);
+     if (depth && hud && hud.setLevel) hud.setLevel('Глубина · ' + depth);
      let drain = (config && config.sanityDrain) || 0;
      if (config && config.chunked) drain *= 1 + depth * 0.06;
     if (stamina < 25) drain *= 1.8;
@@ -294,7 +300,7 @@ export function createGame(ctx) {
       if (n) prompt = n.label || n.type;
     }
     hud && hud.setPrompt(prompt);
-    manualWorld?.update?.(time); if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); }
+    manualWorld?.update?.(time); if (entity) entity.update(dt, camera.pos(), running && !paused); if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); }
     const actions = input.consumeActions();
     for (const a of actions) {
       if (a === 'interact') {
@@ -394,6 +400,7 @@ export function createGame(ctx) {
     get running() { return running; },
     get paused() { return paused; },
     manualWorld: () => manualWorld,
+    entity: () => entity,
     chunkWorld: () => chunkWorld,
     attachChunkWorld(world) { if (chunkWorld) chunkWorld.dispose(); chunkWorld = world; colliderAdapter = { isFree: (x, z) => world.isFree(x, z) }; const sp = world.playerPos(); camera.setPos(sp.x, sp.z); lastStep.x = sp.x; lastStep.z = sp.z; },
     colliderAdapter: () => colliderAdapter,
@@ -417,7 +424,7 @@ export function createGame(ctx) {
         manualWorld = null;
         colliderAdapter = null;
         interact.setItems([]);
-        if (render && render.applyFog) render.applyFog(level.biome || {});
+        if (entity) { entity.dispose(); entity = null; } if (render && render.applyFog) render.applyFog(level.biome || {});
         hud && hud.setLevel(level.name || level.id);
         hud && hud.setStats && hud.setStats(state());
         events.emit('level-loaded', { id: level.id, config });

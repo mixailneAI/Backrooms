@@ -247,6 +247,14 @@ export function createAudio(opts = {}) {
       tone({ frequency: 660, endFrequency: 990, duration: 0.42, type: 'sine', gain: 0.075, attack: 0.02 });
       tone({ frequency: 880, duration: 0.25, type: 'sine', gain: 0.035, attack: 0.06 });
     },
+    scream() {
+      tone({ frequency: 620, endFrequency: 240, duration: 0.7, type: 'sawtooth', gain: 0.12, attack: 0.02 });
+      noiseBurst(0.5, 0.06, 900, 'sfx', 'bandpass');
+    },
+    knock() {
+      tone({ frequency: 90, endFrequency: 55, duration: 0.12, type: 'sine', gain: 0.09, attack: 0.002 });
+      noiseBurst(0.06, 0.05, 300, 'sfx', 'lowpass');
+    },
     setVolume(value) {
       volume = Math.max(0, Math.min(1, Number(value) || 0));
       if (master && context) master.gain.setTargetAtTime(volume, context.currentTime, 0.04);
