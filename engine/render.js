@@ -1,8 +1,9 @@
 // THREE is injected by the caller so the application remains fully vendor-local.
 const PRESETS = {
-  low: { pr: 1, bloom: 0, vignette: 0, bloomScale: 0, exp: 1.04 },
-  medium: { pr: 1.5, bloom: 0.38, vignette: 0.38, bloomScale: 0.5, exp: 1.12 },
-  high: { pr: 2, bloom: 0.56, vignette: 0.46, bloomScale: 1, exp: 1.18 }
+  low: { pr: 1, bloom: 0, vignette: 0, bloomScale: 0, exp: 1.04, ssaa: 1 },
+  medium: { pr: 1.5, bloom: 0.38, vignette: 0.38, bloomScale: 0.5, exp: 1.12, ssaa: 1 },
+  high: { pr: 2, bloom: 0.5, vignette: 0.42, bloomScale: 0.75, exp: 1.16, ssaa: 1.25 },
+  ultra: { pr: 2, bloom: 0.56, vignette: 0.46, bloomScale: 1, exp: 1.18, ssaa: 1.5 }
 };
 
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -55,7 +56,10 @@ vec3 fxaa(){
   return (lb<minL || lb>maxL) ? a : b;
 }
 void main(){
-  vec3 c = fxaa() + texture2D(tBloom, vUv).rgb * uBloom;
+  vec3 base = fxaa();
+   vec2 spx = 1.0 / max(uResolution, vec2(1.0));
+   vec3 sharpen = base * 1.34 - (texture2D(tScene, vUv + vec2(spx.x, 0.0)).rgb + texture2D(tScene, vUv - vec2(spx.x, 0.0)).rgb + texture2D(tScene, vUv + vec2(0.0, spx.y)).rgb + texture2D(tScene, vUv - vec2(0.0, spx.y)).rgb) * 0.085;
+   vec3 c = sharpen + texture2D(tBloom, vUv).rgb * uBloom;
   float lum = luma(c);
   c = mix(vec3(lum), c, 0.85);
   float shadowMask = 1.0 - smoothstep(0.08, 0.52, lum);
@@ -74,12 +78,13 @@ export function createRender(THREE, canvas, opts = {}) {
   let adaptive = opts.adaptive !== false;
   let adaptiveBloomOff = false;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
+  renderer.capabilities.getMaxAnisotropy && (THREE.Texture.DEFAULT_ANISOTROPY = renderer.capabilities.getMaxAnisotropy());
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PRESETS[quality].pr));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = PRESETS[quality].exp;
-  renderer.shadowMap.enabled = quality === 'high';
+  renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
@@ -142,7 +147,7 @@ export function createRender(THREE, canvas, opts = {}) {
       stencilBuffer: false
     });
     post = {
-      sceneRT: target(w, h),
+      sceneRT: target(Math.round(w * (preset.ssaa || 1)), Math.round(h * (preset.ssaa || 1))),
       brightRT: withBloom ? target(bw, bh) : null,
       blurRT: withBloom ? target(bw, bh) : null,
       brightMat: withBloom ? new THREE.ShaderMaterial({
@@ -159,7 +164,7 @@ export function createRender(THREE, canvas, opts = {}) {
         vertexShader: VERT, fragmentShader: COMP,
         uniforms: {
           tScene: { value: null }, tBloom: { value: null },
-          uResolution: { value: new THREE.Vector2(w, h) },
+          uResolution: { value: new THREE.Vector2(post.sceneRT.width, post.sceneRT.height) },
           uBloom: { value: withBloom ? preset.bloom : 0 },
           uVignette: { value: withBloom ? preset.vignette : 0 },
           uTime: { value: 0 }
@@ -288,8 +293,8 @@ export function createRender(THREE, canvas, opts = {}) {
       if (!PRESETS[nextQuality]) return;
       quality = nextQuality;
       adaptiveBloomOff = false;
-      renderer.shadowMap.enabled = quality === 'high';
-      points.forEach((light, index) => { light.castShadow = quality === 'high' && index < 2; });
+      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
+      points.forEach((light, index) => { light.castShadow = (quality === 'high' || quality === 'ultra') && index < 2; });
       renderer.toneMappingExposure = PRESETS[quality].exp;
       rebuildAtPixelRatio(Math.min(window.devicePixelRatio || 1, PRESETS[quality].pr));
     },

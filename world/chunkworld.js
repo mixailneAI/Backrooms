@@ -2,6 +2,22 @@ import { chunkLayout, CHUNK, GATES, idx } from './chunkgen.js';
 import { makeTexturedClone, makeDetailMaps } from './textures.js';
 import { prng } from '../core/prng.js';
 const keyOf = (cx, cz) => cx + '|' + cz;
+const arrowCache = new WeakMap();
+function arrowTexture(THREE) {
+  if (arrowCache.has(THREE)) return arrowCache.get(THREE);
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const x = c.getContext('2d');
+  x.clearRect(0, 0, 256, 128);
+  x.fillStyle = '#0a0a0a';
+  x.beginPath();
+  x.moveTo(206, 64); x.lineTo(150, 26); x.lineTo(150, 48); x.lineTo(46, 48); x.lineTo(46, 80); x.lineTo(150, 80); x.lineTo(150, 102);
+  x.closePath(); x.fill();
+  for (let i = 0; i < 260; i++) { x.globalAlpha = 0.05 + Math.random() * 0.22; x.fillRect(20 + Math.random() * 216, 18 + Math.random() * 92, 1 + Math.random() * 2.4, 1 + Math.random() * 2.4); }
+  x.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  arrowCache.set(THREE, t); return t;
+}
+
 const glowCache = new WeakMap();
 const signCache = new Map();
 function glowTexture(THREE) {
@@ -60,12 +76,7 @@ export class ChunkWorld {
     const sp = new T.Sprite(sm); sp.position.set(x, this.height - 0.2, z); sp.scale.set(3.4, 2.6, 1);
     g.add(sp);
   }
-  addSign(g, x, z, rot, color, text) {
-    const T = this.THREE;
-    const m = new T.Mesh(new T.PlaneGeometry(1.0, 0.5), new T.MeshBasicMaterial({ map: signTexture(T, color, text), transparent: true, depthWrite: false }));
-    m.position.set(x, 1.9, z); m.rotation.y = rot;
-    g.add(m);
-  }
+  addSign() {}
   pickupMesh(kind) {
     const T = this.THREE; const g = new T.Group();
     if (kind === 'water') {
@@ -104,6 +115,19 @@ export class ChunkWorld {
     const m4 = new T.Matrix4();
     cells.forEach(([x, z], i) => { m4.makeTranslation(x + 0.5, this.height / 2, z + 0.5); inst.setMatrixAt(i, m4); });
     inst.instanceMatrix.needsUpdate = true; g.add(inst);
+    const ar = prng('arrows|' + this.seed + '|' + cx + '|' + cz);
+    for (let z = 1; z < S - 1; z++) for (let x = 1; x < S - 1; x++) {
+      if (!layout.walls[idx(x, z)] || !ar.chance(0.10)) continue;
+      const dirs = [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]];
+      const open = dirs.filter(d => this.freeCell(layout, x + d[0], z + d[1]));
+      if (!open.length) continue;
+      const d = open[ar.int(open.length)];
+      const am = new T.Mesh(new T.PlaneGeometry(0.95, 0.48), new T.MeshBasicMaterial({ color: '#0b0b0b', map: arrowTexture(T), transparent: true, alphaTest: 0.05, depthWrite: false, side: T.DoubleSide }));
+      am.position.set(x + 0.5 + d[0] * 0.51, 1.5, z + 0.5 + d[1] * 0.51);
+      am.rotation.y = d[2];
+      am.rotateZ(ar.chance(0.5) ? 0 : Math.PI);
+      g.add(am);
+    }
     for (const room of layout.rooms) this.addLamp(g, room.x + 0.5, room.z + 0.5);
     for (const gate of GATES) {
       this.addSign(g, gate + 0.5, 1.2, 0, '#7fff9f', '→');
@@ -144,6 +168,7 @@ export class ChunkWorld {
     for (const k of need) if (!this.chunks.has(k)) { const [a, b] = k.split('|').map(Number); this.buildChunk(a, b); }
     this.interactables = [...this.chunks.values()].flatMap(c => c.items);
   }
+  freeCell(layout, x, z) { return x >= 0 && z >= 0 && x < this.size && z < this.size && !layout.walls[idx(x, z)]; }
   cellAt(x, z) {
     const S = this.size;
     const cx = Math.floor(x / S), cz = Math.floor(z / S);

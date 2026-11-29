@@ -4,7 +4,7 @@ const cache = new Map();
 const detailCache = new Map();
 const cloneCache = new Map();
 const COLOR_SIZE = 2048;
-const DETAIL_SIZE = 1024;
+const DETAIL_SIZE = 2048;
 
 function colorFor(type, palette = {}) {
   return {
@@ -47,6 +47,8 @@ function paintColor(ctx, size, type, palette, random) {
       ctx.fillStyle = dark;
       ctx.fillRect((x + 76) % size, 0, 4, size);
     }
+    for (let x = 0; x < size; x += 64) { ctx.globalAlpha = 0.05; ctx.fillStyle = dark; ctx.fillRect(x, 0, 3, size); }
+    for (let x = 0; x < size; x += 64) { ctx.globalAlpha = 0.05; ctx.fillStyle = dark; ctx.fillRect(x, 0, 3, size); }
     ctx.globalAlpha = 0.10;
     ctx.fillStyle = dark;
     ctx.fillRect(0, 0, size, 3);
@@ -63,7 +65,7 @@ function paintColor(ctx, size, type, palette, random) {
     }
   } else if (type === 'carpet') {
     // Fine, isotropic fibre noise avoids directional bands in the walking surface.
-    for (let i = 0; i < 26000; i++) {
+    for (let i = 0; i < 40000; i++) {
       const x = random.int(size), y = random.int(size);
       ctx.globalAlpha = 0.025 + random.int(9) / 100;
       ctx.fillStyle = random.chance(0.52) ? dark : light;
@@ -145,7 +147,7 @@ function makeCanvasTexture(THREE, canvas, color = false) {
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   if (color) texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 16;
   texture.generateMipmaps = true;
   return texture;
 }
@@ -220,7 +222,7 @@ export function makeTexturedClone(THREE, type, palette = {}, rx = 1, ry = 1) {
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 16;
   texture.repeat.set(rx, ry);
   cloneCache.set(ck, texture);
   return texture;

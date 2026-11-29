@@ -269,6 +269,31 @@ export function createManualWorld(THREE, scene, opts = {}) {
     return panel;
   }
 
+  function arrowTexture() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+    const x = c.getContext('2d');
+    x.clearRect(0, 0, 256, 128);
+    x.fillStyle = '#0a0a0a';
+    x.beginPath();
+    x.moveTo(206, 64); x.lineTo(150, 26); x.lineTo(150, 48); x.lineTo(46, 48); x.lineTo(46, 80); x.lineTo(150, 80); x.lineTo(150, 102);
+    x.closePath(); x.fill();
+    for (let i = 0; i < 260; i++) {
+      x.globalAlpha = 0.05 + Math.random() * 0.22;
+      x.fillRect(20 + Math.random() * 216, 18 + Math.random() * 92, 1 + Math.random() * 2.4, 1 + Math.random() * 2.4);
+    }
+    x.globalAlpha = 1;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }
+  let arrowTex = null;
+  function wallArrow(o = {}) {
+    if (!arrowTex) arrowTex = arrowTexture();
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.w ?? 0.95, o.h ?? 0.48), new THREE.MeshBasicMaterial({ color: '#0b0b0b', map: arrowTex, transparent: true, alphaTest: 0.05, depthWrite: false, side: THREE.DoubleSide }));
+    mesh.position.set(o.x || 0, o.y ?? 1.5, o.z || 0);
+    mesh.rotation.y = o.rot ?? 0;
+    mesh.rotateZ(o.flip ? Math.PI : 0);
+    group.add(mesh);
+    return mesh;
+  }
   return {
     group, colliders, interactables, spawns, box, material,
     cylinder(o = {}) {
@@ -316,7 +341,8 @@ export function createManualWorld(THREE, scene, opts = {}) {
       return m;
     },
     sign(o = {}) { const m = new THREE.Mesh(new THREE.PlaneGeometry(o.w ?? 1.0, o.h ?? 0.5), new THREE.MeshBasicMaterial({ map: signTexture(THREE, o.color || '#ffcf4a', o.text || '→'), transparent: true, depthWrite: false })); m.position.set(o.x || 0, o.y ?? 1.9, o.z || 0); m.rotation.y = o.rot ?? 0; group.add(m); return m; },
-     spawn(o = {}) { spawns.push({ x: o.x || 0, z: o.z || 0 }); return spawns[spawns.length - 1]; },
+     wallArrow,
+    spawn(o = {}) { spawns.push({ x: o.x || 0, z: o.z || 0 }); return spawns[spawns.length - 1]; },
     exit(o = {}) { return marker(o, 'exit', o.color || '#7fff9f'); },
     item(o = {}) { return marker(o, 'item', o.color || '#bfefff'); },
     note(o = {}) { return marker(o, 'note', o.color || '#fff2b0'); },
