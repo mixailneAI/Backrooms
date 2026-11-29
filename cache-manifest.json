@@ -1,5 +1,5 @@
 {
-  "version": "4432a9c18b",
+  "version": "bcc19849bb",
   "files": [
     "./",
     "./index.html",
@@ -20,6 +20,7 @@
     "./engine/interact.js",
     "./engine/inventory.js",
     "./engine/loop.js",
+    "./engine/net.js",
     "./engine/physics.js",
     "./engine/render.js",
     "./engine/save.js",
