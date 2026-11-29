@@ -10,8 +10,7 @@ export default {
     if (url.pathname === '/ws') {
       const room = (url.searchParams.get('room') || 'LOBBY').toUpperCase().slice(0, 12);
       const obj = env.ROOMS.get(env.ROOMS.idFromName(room));
-      this.code = room;
-      return obj.fetch('https://room/ws?code=' + encodeURIComponent(room));
+      return obj.fetch(request);
     }
     return new Response('BACKROOMS relay ok', { status: 200 });
   }
@@ -45,7 +44,7 @@ export class Room {
     this.private = false; this.level = 'l0'; this.monster = null; this.name = 'Комната';
   }
   async fetch(request) {
-    this.code = new URL(request.url).searchParams.get('code') || this.code || 'ROOM';
+    this.code = new URL(request.url).searchParams.get('room') || this.code || 'ROOM';
     const pair = new WebSocketPair();
     this.state.acceptWebSocket(pair[1]);
     return new Response(null, { status: 101, webSocket: pair[0] });
