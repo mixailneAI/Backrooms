@@ -53,6 +53,8 @@ export class Room {
     let m; try { m = JSON.parse(raw); } catch { return; }
     const me = this.players.get(ws);
     if (m.t === 'join') {
+      for (const [sock] of [...this.players]) { let alive = true; try { alive = sock.readyState === 1; } catch { alive = false; } if (!alive) this.players.delete(sock); }
+      if (this.closed && this.players.size === 0) { this.closed = false; this.host = null; }
       if (this.closed) return this.send(ws, { t: 'closed', reason: 'Комната закрыта' });
       if (this.players.size >= 4) return this.send(ws, { t: 'error', msg: 'Комната заполнена (4/4)' });
       const id = 'p' + Math.random().toString(36).slice(2, 8);
