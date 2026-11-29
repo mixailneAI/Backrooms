@@ -6,6 +6,8 @@ import { createHud } from '../engine/hud.js';
 import { createAudio } from '../engine/audio.js';
 import { initSwUpdate } from './sw-update.js';
 import { levels, byId } from '../levels/all.js';
+import { createNet } from '../engine/net.js';
+import { createEntity } from '../engine/entity.js';
 
 const $ = id => document.getElementById(id);
 const JOY_RADIUS = 58;
@@ -182,7 +184,45 @@ async function main() {
     });
 
     document.body.classList.add('ui-open');
-    function showToast(message, kind = 'info') {
+    const netParams = new URLSearchParams(location.search);
+     const netRoom = netParams.get('room');
+     const heroNick = netParams.get('nick') || 'Странник';
+     const net = netRoom ? createNet() : null;
+     const remotePlayers = new Map();
+     let netMonster = null;
+     if (net) {
+       net.join(netRoom, heroNick);
+       net.events.on('joined', m => { if (m.spawn) game.camera.setPos(m.spawn.x, m.spawn.z); showToast('Комната ' + m.room + ': ты ' + (m.id === m.host ? 'хост' : 'игрок'), 'system'); });
+       net.events.on('state', m => {
+         if (m.id === net.selfId) return;
+         let mesh = remotePlayers.get(m.id);
+         if (!mesh) {
+           mesh = new THREE.Group();
+           const bodyGeo = THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.28, 1.1, 4, 8) : new THREE.CylinderGeometry(0.28, 0.28, 1.7, 8);
+           const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color: '#3a3320', roughness: 0.9 }));
+           body.position.y = 0.85;
+           const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: '#4a4028', roughness: 0.9 }));
+           head.position.y = 1.62;
+           mesh.add(body, head);
+           render.scene.add(mesh);
+           remotePlayers.set(m.id, mesh);
+         }
+         mesh.position.set(m.x, 0, m.z);
+         mesh.rotation.y = m.yaw || 0;
+       });
+       net.events.on('roster', m => { const ids = new Set((m.roster || []).map(p => p.id)); for (const [id, mesh] of [...remotePlayers]) if (!ids.has(id)) { render.scene.remove(mesh); remotePlayers.delete(id); } });
+       net.events.on('teleport', m => { const lv = byId[m.to]; if (lv) { game.loadLevel(lv); game.start(); showToast('Телепорт: ' + (lv.name || m.to), 'system'); } });
+       net.events.on('closed', m => { showToast(m.reason || 'Комната закрыта', 'danger'); setTimeout(() => { location.href = './index.html'; }, 2200); });
+       net.events.on('kicked', m => { showToast(m.reason || 'Тебя выгнали', 'danger'); setTimeout(() => { location.href = './index.html'; }, 2200); });
+       net.events.on('chat', m => showToast(m.name + ': ' + m.text, 'system'));
+       net.events.on('monster-spawn', m => { if (netMonster) return; netMonster = createEntity(THREE, render.scene, { x: m.x, z: m.z, speed: 1.8, onKill: () => game.die('бактерия'), onScream: () => audio.scream?.(), onKnock: () => audio.knock?.() }); });
+       net.events.on('monster-despawn', () => { if (netMonster) { netMonster.dispose(); netMonster = null; } });
+       setInterval(() => { if (!game.running || game.paused) return; const p = game.camera.pos(); net.state(p.x, p.z, game.camera.yaw); if (netMonster) netMonster.update(0.1, p, true); }, 100);
+       game.events.on('exit', ({ next }) => { if (next) net.exit(next); });
+       bindPointerDown($('chat-send'), () => { const inp = $('chat-input'); const text = (inp?.value || '').trim(); if (text) { net.chat(text); inp.value = ''; } });
+     }
+     bindPointerDown($('pause-save'), () => { vibrate(save); const prev = save.getItem ? save.getItem('session', null) : null; save.setItem('session', { level: game.levelId, name: (prev && prev.name) || heroNick, universe: (prev && prev.universe) || Date.now(), ts: Date.now() }); showToast('Сохранено', 'system'); });
+     function showToast(message, kind = 'info') {
       const toast = $('toast');
       const label = $('toast-message');
       if (!toast) return;
@@ -416,6 +456,8 @@ async function main() {
     initSwUpdate(window, document, 'update-toast');
     window.addEventListener('pagehide', () => {
       game.manualWorld()?.dispose?.();
+       net?.leave?.();
+       if (netMonster) netMonster.dispose();
       game.entity?.()?.dispose?.();
       game.chunkWorld?.()?.dispose?.();
       audio.dispose?.();

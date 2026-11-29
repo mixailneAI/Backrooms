@@ -22,7 +22,8 @@ button{font:inherit;color:inherit;background:#14100a;border:1px solid #3a2f14;bo
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 5.2v-3.4l-2.2-.5a6.6 6.6 0 0 0-.8-1.9l1.2-1.9-2.4-2.4-1.9 1.2a6.600 6.600 0 0 0-1.900-.8L12.900 1.600H9.500l-.5 2.200c-.7.200-1.300.5-1.900.8L5.200 3.400 2.800 5.800 4 7.700c-.4.600-.6 1.200-.8 1.900l-2.200.5v3.400l2.200.5c.2.700.5 1.300.8 1.900l-1.200 1.900 2.400 2.400 1.900-1.200c.6.400 1.200.6 1.900.8l.5 2.200h3.400l.5-2.200c.7-.2 1.300-.5 1.900-.8l1.900 1.200 2.400-2.400-1.200-1.900c.4-.6.600-1.200.8-1.900z" transform="translate(.4 -.1) scale(.96)" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 3H5v18h5M9 12h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2l8.700 5v10L12 22l-8.700-5V7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 7v10M8 9.500v5M16 9.500v5" stroke="currentColor" stroke-width="1.600" stroke-linecap="round"/></symbol>
-  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" class="waves"/><path d="M15 9l6 6m0-6-6 6" stroke="#ff6a4a" stroke-width="2" stroke-linecap="round" class="mute-x"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8z" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+ <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z" fill="currentColor"/><path d="M15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" class="waves"/><path d="M15 9l6 6m0-6-6 6" stroke="#ff6a4a" stroke-width="2" stroke-linecap="round" class="mute-x"/></symbol>
   <symbol id="i-rotate" viewBox="0 0 48 48"><rect x="14" y="6" width="20" height="36" rx="4" fill="none" stroke="currentColor" stroke-width="2.500"/><path d="M21 37h6" stroke="currentColor" stroke-width="2.500" stroke-linecap="round"/><path d="M40 20a14 14 0 0 0-6-9m0 0v6m0-6h-6" fill="none" stroke="#7fff9f" stroke-width="2.500" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 </svg>
@@ -41,7 +42,8 @@ button{font:inherit;color:inherit;background:#14100a;border:1px solid #3a2f14;bo
 
 <nav id="menu" aria-label="Главное меню">
   <button id="play-btn" class="btn primary" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-play"/></svg><span>ИГРАТЬ</span></button>
-  <button id="settings-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>НАСТРОЙКИ</span></button>
+  <button id="network-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-network"/></svg><span>СЕТЬ</span></button>
+   <button id="settings-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>НАСТРОЙКИ</span></button>
   <button id="exit-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-exit"/></svg><span>ВЫХОД</span></button>
 </nav>
 
@@ -65,7 +67,11 @@ button{font:inherit;color:inherit;background:#14100a;border:1px solid #3a2f14;bo
   <div class="pn-foot"><button id="enter-btn" class="btn primary" type="button" disabled>НАЧАТЬ</button></div>
 </section>
 
-<section id="settings-panel" class="panel" hidden aria-label="Настройки">
+<section id="network-panel" class="panel" hidden aria-label="Мультиплеер">
+   <div class="pn-head"><button id="network-back" class="btn small" type="button"><svg width="20" height="20" aria-hidden="true"><use href="#i-back"/></svg><span>НАЗАД</span></button><h2>СЕТЬ</h2></div>
+   <div class="pn-body"><div id="server-list"></div><input id="nick-input" class="select" type="text" maxlength="16" placeholder="Имя персонажа"><button id="create-room-btn" class="btn primary" type="button">СОЗДАТЬ КОМНАТУ</button><input id="room-code-input" class="select" type="text" maxlength="8" placeholder="Код комнаты"><button id="join-room-btn" class="btn" type="button">ВОЙТИ</button></div>
+ </section>
+ <section id="settings-panel" class="panel" hidden aria-label="Настройки">
   <div class="pn-head"><button id="settings-back" class="btn small" type="button"><svg width="20" height="20" aria-hidden="true"><use href="#i-back"/></svg><span>НАЗАД</span></button><h2>НАСТРОЙКИ</h2></div>
   <div class="pn-body form">
     <label class="row"><span>Чувствительность <b id="sens-val">1.0</b></span><input id="sens-range" type="range" min="1" max="10" step="0.1" value="1"></label>

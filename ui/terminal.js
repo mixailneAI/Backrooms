@@ -1,3 +1,4 @@
+import { fetchServers } from '../engine/net.js';
 const KEY = 'backrooms.save.v1';
 const $ = (doc, id) => doc?.getElementById?.(id) || null;
 
@@ -132,18 +133,37 @@ export function initTerminal(doc = document, win = globalThis, opts = {}) {
   };
 
   function openPanel(id) {
-    ['level-panel', 'settings-panel'].forEach(panelId => {
+    ['level-panel', 'settings-panel', 'network-panel'].forEach(panelId => {
       const panel = g(panelId);
       if (panel) panel.hidden = panelId !== id;
     });
     body.classList.add('in-panel');
   }
   function closePanels() {
-    ['level-panel', 'settings-panel'].forEach(panelId => { const panel = g(panelId); if (panel) panel.hidden = true; });
+    ['level-panel', 'settings-panel', 'network-panel'].forEach(panelId => { const panel = g(panelId); if (panel) panel.hidden = true; });
     body.classList.remove('in-panel');
   }
 
   listen(g('play-btn'), 'click', () => { renderStats(); renderLevels(); openPanel('level-panel'); });
+  listen(g('network-btn'), 'click', async () => {
+    openPanel('network-panel');
+    const list = g('server-list');
+    if (!list) return;
+    list.textContent = '';
+    const servers = await fetchServers();
+    if (!servers.length) { const e = doc.createElement('div'); e.className = 'empty'; e.textContent = 'Нет активных серверов. Создай комнату.'; list.appendChild(e); }
+    servers.forEach(sv => {
+      const card = doc.createElement('button'); card.type = 'button'; card.className = 'card';
+      const b = doc.createElement('b'); b.textContent = sv.name || sv.id;
+      const sm = doc.createElement('small'); sm.textContent = (sv.players || 0) + '/4 · код ' + sv.id;
+      card.append(b, sm);
+      listen(card, 'click', () => { const nick = (g('nick-input')?.value || '').trim() || 'Странник'; win.location.href = './game.html?id=l0&room=' + encodeURIComponent(sv.id) + '&nick=' + encodeURIComponent(nick); });
+      list.appendChild(card);
+    });
+  });
+  listen(g('network-back'), 'click', closePanels);
+  listen(g('create-room-btn'), 'click', () => { const nick = (g('nick-input')?.value || '').trim() || 'Странник'; const code = 'R' + Math.random().toString(36).slice(2, 7).toUpperCase(); win.location.href = './game.html?id=l0&room=' + code + '&nick=' + encodeURIComponent(nick); });
+  listen(g('join-room-btn'), 'click', () => { const code = (g('room-code-input')?.value || '').trim().toUpperCase(); const nick = (g('nick-input')?.value || '').trim() || 'Странник'; if (code) win.location.href = './game.html?id=l0&room=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick); });
   listen(g('settings-btn'), 'click', () => { syncSettings(); openPanel('settings-panel'); });
   listen(g('level-back'), 'click', closePanels);
   listen(g('settings-back'), 'click', closePanels);
