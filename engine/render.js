@@ -137,6 +137,8 @@ export function createRender(THREE, canvas, opts = {}) {
     const w = Math.max(2, size.x), h = Math.max(2, size.y);
     const preset = PRESETS[quality];
     const withBloom = preset.bloom > 0 && !adaptiveBloomOff;
+    const ssaa = preset.ssaa || 1;
+    const sw = Math.max(2, Math.round(w * ssaa)), sh = Math.max(2, Math.round(h * ssaa));
     const bw = Math.max(2, Math.floor(w * (preset.bloomScale || 0.5)));
     const bh = Math.max(2, Math.floor(h * (preset.bloomScale || 0.5)));
     const target = (tw, th) => new THREE.WebGLRenderTarget(tw, th, {
@@ -147,7 +149,7 @@ export function createRender(THREE, canvas, opts = {}) {
       stencilBuffer: false
     });
     post = {
-      sceneRT: target(Math.round(w * (preset.ssaa || 1)), Math.round(h * (preset.ssaa || 1))),
+      sceneRT: target(sw, sh),
       brightRT: withBloom ? target(bw, bh) : null,
       blurRT: withBloom ? target(bw, bh) : null,
       brightMat: withBloom ? new THREE.ShaderMaterial({
@@ -164,7 +166,7 @@ export function createRender(THREE, canvas, opts = {}) {
         vertexShader: VERT, fragmentShader: COMP,
         uniforms: {
           tScene: { value: null }, tBloom: { value: null },
-          uResolution: { value: new THREE.Vector2(post.sceneRT.width, post.sceneRT.height) },
+          uResolution: { value: new THREE.Vector2(sw, sh) },
           uBloom: { value: withBloom ? preset.bloom : 0 },
           uVignette: { value: withBloom ? preset.vignette : 0 },
           uTime: { value: 0 }

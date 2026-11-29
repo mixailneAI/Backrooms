@@ -407,6 +407,10 @@ async function main() {
       }
       loadWithWorld(level);
       game.start();
+       if (/[?&]intro=1/.test(location.search)) {
+         const wake = $('wake');
+         if (wake) { wake.hidden = false; setTimeout(() => { wake.hidden = true; openNote({ title: 'Записка', text: 'Проснись. Не беги по коридорам. Ищи зелёный свет. Еда и вода — в секторах. Сохраняйся через паузу.' }); }, 2200); }
+       }
     });
 
     initSwUpdate(window, document, 'update-toast');

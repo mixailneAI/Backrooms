@@ -270,7 +270,12 @@ export function initTerminal(doc = document, win = globalThis, opts = {}) {
   }, { passive: true });
 
   startBackground(doc, win, pointer);
-  const refresh = () => { renderStats(); renderLevels(); syncSettings(); };
+  const session = () => (save.getItem ? save.getItem('session', null) : null);
+   const contBtn = g('continue-btn'), newBtn = g('newgame-btn'), nameInput = g('hero-name');
+   const syncSession = () => { const se = session(); if (contBtn) contBtn.disabled = !se; if (nameInput && se && se.name) nameInput.value = se.name; };
+   listen(contBtn, 'click', () => { const se = session(); if (se) win.location.href = './game.html?id=' + encodeURIComponent(se.level || 'l0'); });
+   listen(newBtn, 'click', () => { const name = ((nameInput && nameInput.value) || '').trim() || 'Странник'; save.setItem?.('session', { level: 'l0', name, universe: Date.now(), ts: Date.now() }); win.location.href = './game.html?id=l0&intro=1'; });
+   const refresh = () => { renderStats(); renderLevels(); syncSettings(); syncSession(); };
   refresh();
   const raf = win.requestAnimationFrame || (callback => (win.setTimeout || setTimeout)(callback, 16));
   raf(() => raf(() => body.classList.add('ready')));

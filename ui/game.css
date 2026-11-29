@@ -397,3 +397,7 @@ body.ui-open #backpack-panel { display: none !important; }
 }
 #hud { display: none !important; }
 #draw-arrow-btn, #arrow-counter { display: none !important; }
+.wake { background: #000; }
+.wake .dialog-card { background: linear-gradient(145deg, #171309, #0b0803); }
+.session-block { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.session-block .select { width: 100%; }
