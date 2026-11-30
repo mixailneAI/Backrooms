@@ -76,10 +76,23 @@ void main(){
 export function createRender(THREE, canvas, opts = {}) {
   let quality = PRESETS[opts.quality] ? opts.quality : 'medium';
   let adaptive = opts.adaptive !== false;
-  let adaptiveBloomOff = false;
+  let adaptiveSteps = 0;
+  let lowFpsSeconds = 0;
+  let sampleSeconds = 0;
+  let frameCount = 0;
+  let lastSample = 0;
+  let fps = 0;
+  let disposed = false;
+  let bloomTarget = 1;
+  let bloomFactor = 1;
+  let lastRenderTime = performance.now();
+
+  const presetPixelRatio = () => Math.min(window.devicePixelRatio || 1, PRESETS[quality].pr);
+  let basePixelRatio = presetPixelRatio();
+  let effectivePixelRatio = basePixelRatio;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
   renderer.capabilities.getMaxAnisotropy && (THREE.Texture.DEFAULT_ANISOTROPY = renderer.capabilities.getMaxAnisotropy());
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, PRESETS[quality].pr));
+  renderer.setPixelRatio(effectivePixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -104,7 +117,7 @@ export function createRender(THREE, canvas, opts = {}) {
   points[2].position.set(-6, 2.75, 8);
   points[3].position.set(9, 1.6, 9);
   points.forEach((light, index) => {
-    light.castShadow = quality === 'high' && index < 2;
+    light.castShadow = (quality === 'high' || quality === 'ultra') && index < 2;
     if (light.castShadow) {
       light.shadow.mapSize.set(512, 512);
       light.shadow.camera.near = 0.1;
@@ -123,8 +136,8 @@ export function createRender(THREE, canvas, opts = {}) {
   function disposePost() {
     if (!post) return;
     post.sceneRT.dispose();
-    if (post.brightRT) post.brightRT.dispose();
-    if (post.blurRT) post.blurRT.dispose();
+    post.brightRT?.dispose();
+    post.blurRT?.dispose();
     post.brightMat?.dispose();
     post.blurMat?.dispose();
     post.compMat.dispose();
@@ -134,14 +147,17 @@ export function createRender(THREE, canvas, opts = {}) {
   function buildPost() {
     disposePost();
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const w = Math.max(2, size.x), h = Math.max(2, size.y);
+    const width = Math.max(2, size.x);
+    const height = Math.max(2, size.y);
     const preset = PRESETS[quality];
-    const withBloom = preset.bloom > 0 && !adaptiveBloomOff;
+    // Keep bloom targets alive during adaptive degradation; only its shader uniform fades.
+    const withBloom = preset.bloom > 0;
     const ssaa = preset.ssaa || 1;
-    const sw = Math.max(2, Math.round(w * ssaa)), sh = Math.max(2, Math.round(h * ssaa));
-    const bw = Math.max(2, Math.floor(w * (preset.bloomScale || 0.5)));
-    const bh = Math.max(2, Math.floor(h * (preset.bloomScale || 0.5)));
-    const target = (tw, th) => new THREE.WebGLRenderTarget(tw, th, {
+    const sceneWidth = Math.max(2, Math.round(width * ssaa));
+    const sceneHeight = Math.max(2, Math.round(height * ssaa));
+    const bloomWidth = Math.max(2, Math.floor(width * (preset.bloomScale || 0.5)));
+    const bloomHeight = Math.max(2, Math.floor(height * (preset.bloomScale || 0.5)));
+    const target = (targetWidth, targetHeight) => new THREE.WebGLRenderTarget(targetWidth, targetHeight, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
@@ -149,41 +165,52 @@ export function createRender(THREE, canvas, opts = {}) {
       stencilBuffer: false
     });
     post = {
-      sceneRT: target(sw, sh),
-      brightRT: withBloom ? target(bw, bh) : null,
-      blurRT: withBloom ? target(bw, bh) : null,
+      sceneRT: target(sceneWidth, sceneHeight),
+      brightRT: withBloom ? target(bloomWidth, bloomHeight) : null,
+      blurRT: withBloom ? target(bloomWidth, bloomHeight) : null,
       brightMat: withBloom ? new THREE.ShaderMaterial({
-        vertexShader: VERT, fragmentShader: BRIGHT,
+        vertexShader: VERT,
+        fragmentShader: BRIGHT,
         uniforms: { tDiffuse: { value: null }, uThreshold: { value: 0.62 } },
-        depthTest: false, depthWrite: false
+        depthTest: false,
+        depthWrite: false
       }) : null,
       blurMat: withBloom ? new THREE.ShaderMaterial({
-        vertexShader: VERT, fragmentShader: BLUR,
+        vertexShader: VERT,
+        fragmentShader: BLUR,
         uniforms: { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2(1, 0) } },
-        depthTest: false, depthWrite: false
+        depthTest: false,
+        depthWrite: false
       }) : null,
       compMat: new THREE.ShaderMaterial({
-        vertexShader: VERT, fragmentShader: COMP,
+        vertexShader: VERT,
+        fragmentShader: COMP,
         uniforms: {
-          tScene: { value: null }, tBloom: { value: null },
-          uResolution: { value: new THREE.Vector2(sw, sh) },
-          uBloom: { value: withBloom ? preset.bloom : 0 },
-          uVignette: { value: withBloom ? preset.vignette : 0 },
+          tScene: { value: null },
+          tBloom: { value: null },
+          uResolution: { value: new THREE.Vector2(sceneWidth, sceneHeight) },
+          uBloom: { value: preset.bloom },
+          uVignette: { value: preset.vignette },
           uTime: { value: 0 }
         },
-        depthTest: false, depthWrite: false
+        depthTest: false,
+        depthWrite: false
       })
     };
   }
-  buildPost();
 
-  let fps = 60, sampleSeconds = 0, frameCount = 0, lowSeconds = 0, lastSample = 0, adaptiveSteps = 0;
-  function notify(message) { if (api.onAdaptive) api.onAdaptive(message); }
+  function notify(message) {
+    if (api.onAdaptive) api.onAdaptive(message);
+  }
+
   function rebuildAtPixelRatio(ratio) {
-    renderer.setPixelRatio(ratio);
+    if (disposed) return;
+    effectivePixelRatio = Math.max(0.65, Math.min(basePixelRatio, ratio));
+    renderer.setPixelRatio(effectivePixelRatio);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     buildPost();
   }
+
   function sampleFps() {
     const now = performance.now();
     if (lastSample) {
@@ -191,33 +218,44 @@ export function createRender(THREE, canvas, opts = {}) {
       frameCount++;
     }
     lastSample = now;
-    if (sampleSeconds < 4) return;
-    fps = frameCount / sampleSeconds;
+    if (sampleSeconds < 5) return;
+
+    fps = frameCount / Math.max(0.001, sampleSeconds);
     const elapsed = sampleSeconds;
     sampleSeconds = 0;
     frameCount = 0;
-    if (!adaptive) { lowSeconds = 0; return; }
-    if (fps < 30) lowSeconds += elapsed;
-    else lowSeconds = 0;
-    if (lowSeconds < 8 || adaptiveSteps >= 2) return;
-    lowSeconds = 0;
-    adaptiveSteps++; const ratio = renderer.getPixelRatio();
-    if (ratio > 0.75) {
-      rebuildAtPixelRatio(Math.max(0.75, ratio - 0.2));
-      notify('Разрешение адаптировано под FPS');
-    } else if (PRESETS[quality].bloom > 0 && !adaptiveBloomOff) {
-      adaptiveBloomOff = true;
-      buildPost();
-      notify('Bloom и виньетка отключены для стабильного FPS');
-    } else if (ratio > 0.65) {
-      rebuildAtPixelRatio(0.65);
-      notify('Разрешение снижено до экономичного режима');
+
+    if (!adaptive) {
+      lowFpsSeconds = 0;
+      return;
     }
+
+    if (fps < 29) lowFpsSeconds += elapsed;
+    else if (fps > 44) lowFpsSeconds = Math.max(0, lowFpsSeconds - elapsed * 0.5);
+    else lowFpsSeconds = Math.max(0, lowFpsSeconds - elapsed * 0.2);
+
+    // A long low-FPS window and at most two reductions per session prevent quality oscillation.
+    if (lowFpsSeconds < 12 || adaptiveSteps >= 2) return;
+    lowFpsSeconds = 0;
+    adaptiveSteps++;
+    const nextRatio = Math.max(0.65, effectivePixelRatio - 0.12);
+    if (nextRatio < effectivePixelRatio - 0.005) rebuildAtPixelRatio(nextRatio);
+    bloomTarget = Math.max(0, 1 - adaptiveSteps * 0.5);
+    notify('Адаптивное качество: шаг ' + adaptiveSteps + '/2');
   }
 
   function render() {
+    if (disposed) return;
     sampleFps();
-    if (!post) { renderer.render(scene, camera); return; }
+    const now = performance.now();
+    const delta = Math.min(0.1, Math.max(0, (now - lastRenderTime) / 1000));
+    lastRenderTime = now;
+    bloomFactor += (bloomTarget - bloomFactor) * Math.min(1, delta / 1.15);
+
+    if (!post) {
+      renderer.render(scene, camera);
+      return;
+    }
     renderer.setRenderTarget(post.sceneRT);
     renderer.clear();
     renderer.render(scene, camera);
@@ -248,7 +286,9 @@ export function createRender(THREE, canvas, opts = {}) {
     const comp = post.compMat;
     comp.uniforms.tScene.value = post.sceneRT.texture;
     comp.uniforms.tBloom.value = bloomTexture;
-    comp.uniforms.uTime.value = performance.now() / 1000;
+    comp.uniforms.uBloom.value = PRESETS[quality].bloom * bloomFactor;
+    comp.uniforms.uVignette.value = PRESETS[quality].vignette;
+    comp.uniforms.uTime.value = now / 1000;
     renderer.setRenderTarget(null);
     quad.material = comp;
     renderer.render(quadScene, quadCamera);
@@ -278,36 +318,71 @@ export function createRender(THREE, canvas, opts = {}) {
   }
 
   function onResize() {
-    const width = window.innerWidth, height = window.innerHeight;
+    if (disposed) return;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     buildPost();
   }
   window.addEventListener('resize', onResize);
+  buildPost();
 
   const api = {
-    renderer, scene, camera, hemi, amb, points, applyFog, render,
+    renderer,
+    scene,
+    camera,
+    hemi,
+    amb,
+    points,
+    applyFog,
+    render,
     onAdaptive: null,
     get quality() { return quality; },
     get fps() { return fps; },
-    setQuality(nextQuality) {
-      if (!PRESETS[nextQuality]) return;
-      quality = nextQuality;
-      adaptiveBloomOff = false;
-      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
-      points.forEach((light, index) => { light.castShadow = (quality === 'high' || quality === 'ultra') && index < 2; });
-      renderer.toneMappingExposure = PRESETS[quality].exp;
-      rebuildAtPixelRatio(Math.min(window.devicePixelRatio || 1, PRESETS[quality].pr));
+    get performanceInfo() {
+      return {
+        quality,
+        adaptive,
+        mode: adaptive ? 'Авто' : 'Вручную',
+        pixelRatio: renderer.getPixelRatio(),
+        basePixelRatio,
+        adaptiveSteps
+      };
     },
-    setAdaptive(enabled) { adaptive = !!enabled; lowSeconds = 0; },
+    setQuality(nextQuality) {
+      if (!PRESETS[nextQuality] || disposed) return;
+      quality = nextQuality;
+      basePixelRatio = presetPixelRatio();
+      adaptiveSteps = 0;
+      lowFpsSeconds = 0;
+      bloomTarget = 1;
+      renderer.shadowMap.enabled = quality === 'high' || quality === 'ultra';
+      points.forEach((light, index) => {
+        light.castShadow = (quality === 'high' || quality === 'ultra') && index < 2;
+      });
+      renderer.toneMappingExposure = PRESETS[quality].exp;
+      rebuildAtPixelRatio(basePixelRatio);
+      notify('Качество вручную: ' + quality);
+    },
+    setAdaptive(enabled) {
+      if (disposed) return;
+      adaptive = !!enabled;
+      lowFpsSeconds = 0;
+      adaptiveSteps = 0;
+      bloomTarget = 1;
+      basePixelRatio = presetPixelRatio();
+      rebuildAtPixelRatio(basePixelRatio);
+      notify(adaptive ? 'Адаптивное качество включено' : 'Ручное качество включено');
+    },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       window.removeEventListener('resize', onResize);
       disposePost();
       quad.geometry.dispose();
-      for (const child of scene.children) {
-        if (child.isLight) scene.remove(child);
-      }
+      for (const child of [...scene.children]) if (child.isLight) scene.remove(child);
       renderer.dispose();
     }
   };

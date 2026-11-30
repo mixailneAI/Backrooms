@@ -9,7 +9,7 @@ export function createSave() {
   const storedItems = store.get('items', {}) || {};
   let items = storedItems && typeof storedItems === 'object' && !Array.isArray(storedItems) ? { ...storedItems } : {};
   if (!Number.isFinite(Number(items.arrows))) items.arrows = 5;
-  let settings = { sens: 1, invertY: false, vibration: true, sound: true, quality: 'medium', adaptive: true, ...storedSettings, sensV2: storedSettings.sensV2 === true };
+  let settings = { sens: 1, invertY: false, vibration: true, sound: true, quality: 'medium', adaptive: true, ping: false, fpsShow: false, ...storedSettings, sensV2: storedSettings.sensV2 === true };
   const persist = () => { store.set('progress', progress); store.set('settings', settings); };
   const persistItems = () => store.set('items', items);
 

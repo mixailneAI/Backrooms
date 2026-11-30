@@ -108,6 +108,22 @@ export function createHud(doc, opts = {}) {
     setTime(value) { pendingTime = value; flush(false); },
     setPrompt(value) { pendingPrompt = value; flush(false); },
     setStats(value) { pendingStats = value; flush(false); },
+    setDiagnostics(info = {}) {
+      const root = element('perf-indicator');
+      const fpsNode = element('perf-fps');
+      const pingNode = element('perf-ping');
+      const showFps = !!info.showFps;
+      const showPing = !!info.showPing;
+      if (fpsNode) {
+        fpsNode.hidden = !showFps;
+        fpsNode.textContent = Number(info.fps) > 0 ? Math.round(info.fps) + ' FPS' : '— FPS';
+      }
+      if (pingNode) {
+        pingNode.hidden = !showPing;
+        pingNode.textContent = Number.isFinite(Number(info.ping)) && info.ping !== null ? 'PING ' + Math.round(Number(info.ping)) + ' ms' : 'PING —';
+      }
+      if (root) root.hidden = !showFps && !showPing;
+    },
     setBackpackOpen(visible) {
       const panel = element('backpack-panel');
       const toggle = element('backpack-toggle');

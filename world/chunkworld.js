@@ -52,7 +52,10 @@ export class ChunkWorld {
     this.height = this.biome.height || 3;
     this.chunks = new Map(); this.matCache = new Map();
     this.taken = new Set(); this.interactables = [];
-    this.pos = { x: 4.5, z: 4.5 }; this.yaw = 0; this.center = { cx: 0, cz: 0 };
+    const firstRoom = chunkLayout(this.seed, 0, 0).spawn || { x: 8, z: 8 };
+    this.pos = { x: firstRoom.x + 0.5, z: firstRoom.z + 0.5 };
+    this.yaw = 0;
+    this.center = { cx: 0, cz: 0 };
     this.root = new THREE.Group(); scene.add(this.root);
     this.stream(true);
   }
@@ -137,15 +140,39 @@ export class ChunkWorld {
     }
     const r = prng('items|' + this.seed + '|' + cx + '|' + cz);
     const items = [];
-    if (r.chance(0.55) && layout.free.length) {
-      const [fx, fz] = layout.free[r.int(layout.free.length)];
-      const roll = r.next();
-      const kind = roll < 0.4 ? 'water' : roll < 0.7 ? 'food' : roll < 0.9 ? 'spraycan' : 'camera';
-      const id = 'ab_' + cx + '_' + cz;
-      if (!this.taken.has(id)) {
-        const mesh = this.pickupMesh(kind);
-        mesh.position.set(fx + 0.5, 0.2, fz + 0.5); g.add(mesh);
-        items.push({ id, type: 'item', x: cx * S + fx + 0.5, z: cz * S + fz + 0.5, data: { kind, water: 1, count: 1 }, mesh, taken: false });
+    if (r.chance(0.55) && layout.rooms.length) {
+      // Candidates stay within a room's core and require a clear 3x3 neighbourhood.
+      // This excludes one-cell corridors and keeps at least 0.4 studs of wall clearance.
+      const candidates = [];
+      const seen = new Set();
+      for (const room of layout.rooms) {
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const x = room.x + dx, z = room.z + dz;
+          const key = x + '|' + z;
+          if (seen.has(key) || x < 1 || z < 1 || x >= S - 1 || z >= S - 1) continue;
+          seen.add(key);
+          let clear = true;
+          for (let nz = -1; nz <= 1 && clear; nz++) for (let nx = -1; nx <= 1; nx++) {
+            if (layout.walls[idx(x + nx, z + nz)]) { clear = false; break; }
+          }
+          if (clear) candidates.push([x, z]);
+        }
+      }
+      // One pickup per chunk plus the candidate margin guarantees >= 3 studs
+      // between neighboring chunks; selection never depends on stream order.
+      if (candidates.length) {
+        const [fx, fz] = candidates[r.int(candidates.length)];
+        const roll = r.next();
+        const kind = roll < 0.4 ? 'water' : roll < 0.7 ? 'food' : roll < 0.9 ? 'spraycan' : 'camera';
+        const id = 'ab_' + cx + '_' + cz;
+        if (!this.taken.has(id)) {
+          const mesh = this.pickupMesh(kind);
+          // Procedural rooms have no furniture surface; rest each model on the floor.
+          const itemY = kind === 'food' ? 0.04 : kind === 'camera' ? 0.07 : 0.17;
+          mesh.position.set(fx + 0.5, itemY, fz + 0.5);
+          g.add(mesh);
+          items.push({ id, type: 'item', x: cx * S + fx + 0.5, z: cz * S + fz + 0.5, data: { kind, water: 1, count: 1 }, mesh, taken: false });
+        }
       }
     }
     this.root.add(g);

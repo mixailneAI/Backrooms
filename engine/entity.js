@@ -33,22 +33,30 @@ export function createEntity(THREE, scene, opts = {}) {
   const pos = { x: opts.x ?? 12, z: opts.z ?? 12 };
   group.position.set(pos.x, 0, pos.z);
   let mode = 'lurk', chaseTime = 0, knockTimer = 3, screamTimer = 0, sway = 0;
-  function update(dt, player, alive = true) {
+  function update(dt, player, alive = true, scent = null) {
     if (!alive) return;
     const dx = player.x - pos.x, dz = player.z - pos.z;
     const dist = Math.hypot(dx, dz);
+    const scentX = Number(scent && scent.x) - pos.x;
+    const scentZ = Number(scent && scent.z) - pos.z;
+    const scentDistance = scent && Number.isFinite(scentX) && Number.isFinite(scentZ) ? Math.hypot(scentX, scentZ) : Infinity;
+    const hasFreshScent = !!scent && Number(scent.age) <= 12 && scentDistance < detect * 1.8;
     if (mode === 'lurk') {
       knockTimer -= dt;
       if (knockTimer <= 0) { knockTimer = 4 + Math.random() * 4; onKnock(); }
-      if (dist < detect) { mode = 'chase'; chaseTime = 0; onScream(); }
+      if (dist < detect || hasFreshScent) { mode = 'chase'; chaseTime = 0; onScream(); }
     } else {
       chaseTime += dt;
       screamTimer -= dt;
       if (screamTimer <= 0) { screamTimer = 2.2; onScream(); }
       const accel = Math.min(2.2, 1 + chaseTime * 0.12);
       const v = speed * accel * dt;
-      if (dist > 0.001) { pos.x += (dx / dist) * v; pos.z += (dz / dist) * v; }
-      if (dist > detect * 1.8) { mode = 'lurk'; chaseTime = 0; }
+      const scentWeight = hasFreshScent ? 0.62 * Math.max(0, 1 - Number(scent.age) / 12) : 0;
+      const aimX = dx * (1 - scentWeight) + scentX * scentWeight;
+      const aimZ = dz * (1 - scentWeight) + scentZ * scentWeight;
+      const aimLength = Math.hypot(aimX, aimZ);
+      if (aimLength > 0.001) { pos.x += (aimX / aimLength) * v; pos.z += (aimZ / aimLength) * v; }
+      if (dist > detect * 1.8 && !hasFreshScent) { mode = 'lurk'; chaseTime = 0; }
       if (dist < killRadius) { onKill(); return; }
     }
     sway += dt * 6;

@@ -6,7 +6,8 @@ import { createInteract } from './interact.js';
 import { createLoop } from './loop.js';
 import { manualAdapter, moveWithSlide } from './physics.js';
 import { createEntity } from './entity.js';
- import { bus } from '../core/events.js';
+import { createPresenceTrail } from './trails.js';
+import { bus } from '../core/events.js';
 export function createGame(ctx) {
   const { render, save, hud, onState, THREE } = ctx;
   const readSettings = () => save && (typeof save.settings === 'function' ? save.settings() : save.settings) || {};
@@ -14,6 +15,9 @@ export function createGame(ctx) {
   const camera = createCamera();
   const interact = createInteract();
   const events = bus();
+  const trails = THREE && render && render.scene ? createPresenceTrail(THREE, render.scene) : null;
+  let trailDistance = 0;
+  let trailLast = { x: 0, z: 0 };
   let manualWorld = null;
   let chunkWorld = null;
   let entity = null;
@@ -43,6 +47,10 @@ export function createGame(ctx) {
     stamina = 100;
     time = 0;
     lastMoving = false;
+    trailDistance = 0;
+    const p = camera.pos();
+    trailLast = { x: p.x, z: p.z };
+    trails?.clear?.();
   }
   function getArrowCount() {
     return save && Number.isFinite(Number(save.arrows)) ? Math.max(0, Math.floor(Number(save.arrows))) : localArrows;
@@ -237,7 +245,7 @@ export function createGame(ctx) {
      }
     }
     const spawn = manualWorld && manualWorld.spawns && manualWorld.spawns[0];
-    if (spawn) { camera.setPos(spawn.x, spawn.z); lastStep.x = spawn.x; lastStep.z = spawn.z; }
+    if (spawn) { camera.setPos(spawn.x, spawn.z); lastStep.x = spawn.x; lastStep.z = spawn.z; trailLast = { x: spawn.x, z: spawn.z }; }
     hud && hud.setLevel(level.name || level.id);
     hud && hud.setStats && hud.setStats(state());
     events.emit('level-loaded', { id: level.id, config });
@@ -255,6 +263,16 @@ export function createGame(ctx) {
       const p = camera.pos();
       const np = moveWithSlide(p, dx, dz, colliderAdapter, 0.3);
       camera.setPos(np.x, np.z);
+      const trailMoved = Math.hypot(np.x - trailLast.x, np.z - trailLast.z);
+      trailLast.x = np.x;
+      trailLast.z = np.z;
+      if (config && config.stepSurface === 'carpet' && trailMoved > 0) {
+        trailDistance += trailMoved;
+        if (trailDistance >= 0.82) {
+          trails?.add?.(np.x, np.z, yaw, 'local');
+          trailDistance %= 0.82;
+        }
+      }
       const moved = Math.hypot(np.x - lastStep.x, np.z - lastStep.z);
       if (lastMoving && moved > 0.85) {
         lastStep.x = np.x;
@@ -300,7 +318,10 @@ export function createGame(ctx) {
       if (n) prompt = n.label || n.type;
     }
     hud && hud.setPrompt(prompt);
-    manualWorld?.update?.(time); if (entity) entity.update(dt, camera.pos(), running && !paused); if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); }
+    manualWorld?.update?.(time);
+    trails?.update?.(dt);
+    if (entity) entity.update(dt, camera.pos(), running && !paused, trails?.latest?.(12) || null);
+    if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); }
     const actions = input.consumeActions();
     for (const a of actions) {
       if (a === 'interact') {
@@ -402,7 +423,27 @@ export function createGame(ctx) {
     manualWorld: () => manualWorld,
     entity: () => entity,
     chunkWorld: () => chunkWorld,
-    attachChunkWorld(world) { if (chunkWorld) chunkWorld.dispose(); chunkWorld = world; colliderAdapter = { isFree: (x, z) => world.isFree(x, z) }; const sp = world.playerPos(); camera.setPos(sp.x, sp.z); lastStep.x = sp.x; lastStep.z = sp.z; },
+    attachChunkWorld(world) {
+      if (chunkWorld) chunkWorld.dispose();
+      chunkWorld = world;
+      colliderAdapter = { isFree: (x, z) => world.isFree(x, z) };
+      const sp = world.playerPos();
+      camera.setPos(sp.x, sp.z);
+      lastStep.x = sp.x; lastStep.z = sp.z;
+      trailLast = { x: sp.x, z: sp.z };
+      trailDistance = 0;
+    },
+    addPresenceTrail(x, z, yaw, source = 'remote') { return trails?.add?.(x, z, yaw, source) || null; },
+    presenceTarget() { return trails?.latest?.(12) || null; },
+    setNetworkSpawn(x, z) {
+      if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+      if (colliderAdapter && !colliderAdapter.isFree(x, z)) return false;
+      camera.setPos(x, z);
+      lastStep.x = x; lastStep.z = z;
+      trailLast = { x, z }; trailDistance = 0;
+      if (chunkWorld) { chunkWorld.pos.x = x; chunkWorld.pos.z = z; chunkWorld.stream(true); }
+      return true;
+    },
     colliderAdapter: () => colliderAdapter,
     tickPlayerState,
     setSprint,
@@ -464,6 +505,21 @@ export function createGame(ctx) {
       return false;
     },
     die,
-    win
+    win,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      running = false;
+      paused = true;
+      loop.stop();
+      input.reset?.();
+      clearArrowMeshes();
+      trails?.dispose?.();
+      if (entity) { entity.dispose(); entity = null; }
+      if (chunkWorld) { chunkWorld.dispose(); chunkWorld = null; }
+      if (manualWorld) { manualWorld.dispose(); manualWorld = null; }
+      colliderAdapter = null;
+      interact.setItems([]);
+    }
   };
 }

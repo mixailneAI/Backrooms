@@ -233,6 +233,7 @@ export function createManualWorld(THREE, scene, opts = {}) {
     else if (type === 'note' && kind === 'paper') { mesh = paperMesh(); y = 0.045; }
     else if (type === 'exit' && kind === 'frame') { mesh = exitFrame(color); y = 0; }
     else mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, type === 'exit' ? 2.2 : 0.5, 0.4), new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.22, roughness: 0.62 }));
+    if (Number.isFinite(Number(o.y))) y = Number(o.y);
     mesh.position.set(o.x || 0, y, o.z || 0);
     mesh.traverse?.(child => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
     group.add(mesh);

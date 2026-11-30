@@ -1,5 +1,5 @@
 {
-  "version": "b1c1f866fd",
+  "version": "ed664c8080",
   "files": [
     "./",
     "./index.html",
@@ -24,6 +24,7 @@
     "./engine/physics.js",
     "./engine/render.js",
     "./engine/save.js",
+    "./engine/trails.js",
     "./world/chunkgen.js",
     "./world/chunkworld.js",
     "./world/manual.js",

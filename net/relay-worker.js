@@ -61,8 +61,19 @@ export class Room {
       const isHost = this.players.size === 0;
       if (isHost) { this.host = id; this.private = !!m.private; this.name = String(m.name || 'Комната').slice(0, 24); }
       let spawn = null;
-      if (!isHost) { const others = [...this.players.values()]; const r = others[Math.floor(Math.random() * others.length)]; spawn = { x: r.x, z: r.z }; }
-      this.players.set(ws, { id, name: String(m.nick || 'Странник').slice(0, 16), x: spawn ? spawn.x : 0, z: spawn ? spawn.z : 0, yaw: 0, muted: false, ws });
+      if (isHost) {
+        const sx = m.spawn ? Number(m.spawn.x) : NaN;
+        const sz = m.spawn ? Number(m.spawn.z) : NaN;
+        // The first client computes this from the shared seed's first room.
+        if (Number.isFinite(sx) && Number.isFinite(sz) && sx >= 0 && sx < 16 && sz >= 0 && sz < 16) spawn = { x: sx, z: sz };
+      } else {
+        const others = [...this.players.values()].filter(player => Number.isFinite(player.x) && Number.isFinite(player.z));
+        if (others.length) {
+          const nearby = others[Math.floor(Math.random() * others.length)];
+          spawn = { x: nearby.x, z: nearby.z };
+        }
+      }
+      this.players.set(ws, { id, name: String(m.nick || 'Странник').slice(0, 16), x: spawn ? spawn.x : null, z: spawn ? spawn.z : null, yaw: 0, muted: false, ws });
       this.send(ws, { t: 'joined', id, host: this.host, room: this.roomId(), level: this.level, spawn, roster: this.roster() });
       this.broadcast({ t: 'roster', roster: this.roster(), host: this.host });
       this.registryUpdate();
@@ -72,7 +83,11 @@ export class Room {
     if (m.t === 'state') { me.x = +m.x || 0; me.z = +m.z || 0; me.yaw = +m.yaw || 0; this.broadcast({ t: 'state', id: me.id, x: me.x, z: me.z, yaw: me.yaw }, ws); this.checkIsolation(); if (!this.lastReg || Date.now() - this.lastReg > 5000) { this.lastReg = Date.now(); this.registryUpdate(); } return; }
     if (m.t === 'chat') { if (!me.muted) this.broadcast({ t: 'chat', id: me.id, name: me.name, text: String(m.text || '').slice(0, 200) }); return; }
     if (m.t === 'exit') { this.level = String(m.to || 'l1'); this.broadcast({ t: 'teleport', to: this.level, by: me.name }); this.registryUpdate(); return; }
-    if (m.t === 'ping') { this.broadcast({ t: 'ping', id: me.id, x: +m.x || 0, z: +m.z || 0 }); return; }
+    if (m.t === 'ping') {
+      if (Number.isFinite(Number(m.ts))) { this.send(ws, { t: 'pong', ts: Number(m.ts) }); return; }
+      this.broadcast({ t: 'ping', id: me.id, x: +m.x || 0, z: +m.z || 0 });
+      return;
+    }
     if (m.t === 'note') { this.broadcast({ t: 'note', id: me.id, note: m.note }); return; }
     if (me.id === this.host) {
       if (m.t === 'kick') this.removePlayer(m.id, 'Тебя выгнал хост');
@@ -96,7 +111,7 @@ export class Room {
   send(ws, m) { try { ws.send(JSON.stringify(m)); } catch {} }
   sendTo(id, m) { const p = this.byId(id); if (p) this.send(p.ws, m); }
   broadcast(m, except) { for (const [ws] of this.players) if (ws !== except) this.send(ws, m); }
-  removePlayer(id, reason) { const p = this.byId(id); if (p) { this.send(p.ws, { t: 'kicked', reason }); try { p.ws.close(1000, 'kick'); } catch {} this.players.delete(p.ws); } }
+  removePlayer(id, reason) { const p = this.byId(id); if (p) { this.send(p.ws, { t: 'kicked', reason }); try { p.ws.close(1000, 'kick'); } catch {} this.players.delete(p.ws); this.broadcast({ t: 'roster', roster: this.roster(), host: this.host }); this.registryUpdate(); } }
   close(reason) { this.closed = true; this.broadcast({ t: 'closed', reason }); for (const [ws] of this.players) { try { ws.close(1000, 'closed'); } catch {} } this.players.clear(); this.registryRemove(); }
   registryUpdate() {
     const reg = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry'));
@@ -107,7 +122,7 @@ export class Room {
     reg.fetch('https://registry/remove', { method: 'POST', body: JSON.stringify({ id: this.roomId() }) }).catch(() => {});
   }
   checkIsolation() {
-    const ps = [...this.players.values()];
+    const ps = [...this.players.values()].filter(player => Number.isFinite(player.x) && Number.isFinite(player.z));
     for (const p of ps) {
       const near = ps.some(o => o !== p && Math.hypot(o.x - p.x, o.z - p.z) < 320);
       if (!near && (!this.monster || this.monster.target !== p.id)) {

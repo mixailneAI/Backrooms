@@ -3,7 +3,7 @@ const KEY = 'backrooms.save.v1';
 const $ = (doc, id) => doc?.getElementById?.(id) || null;
 
 function fallbackSave(win) {
-  const settings = { sens: 1, sensV2: true, quality: 'medium', vibration: true, sound: true };
+  const settings = { sens: 1, sensV2: true, quality: 'medium', vibration: true, sound: true, ping: false, fpsShow: false };
   try { Object.assign(settings, JSON.parse(win.localStorage.getItem(KEY) || '{}')); } catch {}
   return {
     settings: () => settings,
@@ -124,11 +124,14 @@ export function initTerminal(doc = document, win = globalThis, opts = {}) {
     const sensitivity = Math.max(1, Math.min(10, Number(value.sens ?? value.sensitivity ?? 1)));
     const sensInput = g('sens-range'), sensOutput = g('sens-val');
     const quality = g('quality-select'), vibration = g('vibration-check'), sound = g('sound-check');
+    const ping = g('ping-check'), fpsShow = g('fps-check');
     if (sensInput) sensInput.value = String(sensitivity);
     if (sensOutput) sensOutput.textContent = sensitivity.toFixed(1);
     if (quality) quality.value = value.quality ?? 'medium';
     if (vibration) vibration.checked = value.vibration !== false;
     if (sound) sound.checked = value.sound !== false;
+    if (ping) ping.checked = value.ping === true;
+    if (fpsShow) fpsShow.checked = value.fpsShow === true;
     paintSound();
   };
 
@@ -225,6 +228,8 @@ export function initTerminal(doc = document, win = globalThis, opts = {}) {
   listen(g('quality-select'), 'change', event => setSettings({ quality: event.currentTarget.value }));
   listen(g('vibration-check'), 'change', event => setSettings({ vibration: !!event.currentTarget.checked }));
   listen(g('sound-check'), 'change', event => { setSettings({ sound: !!event.currentTarget.checked }); paintSound(); });
+  listen(g('ping-check'), 'change', event => setSettings({ ping: !!event.currentTarget.checked }));
+  listen(g('fps-check'), 'change', event => setSettings({ fpsShow: !!event.currentTarget.checked }));
   listen(g('sound-btn'), 'click', () => {
     const next = settings().sound === false;
     setSettings({ sound: next });

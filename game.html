@@ -13,6 +13,7 @@
 <body>
 <svg class="svg-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <symbol id="g-pause" viewBox="0 0 24 24"><path d="M7 5v14M17 5v14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="g-chat" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5.5 4v-4.8A2.5 2.5 0 0 1 4 13.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 8h8M8 11.5h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
   <symbol id="g-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19 12z" fill="currentColor"/></symbol>
   <symbol id="g-run" viewBox="0 0 24 24"><path d="M4 5l7 7-7 7V5zm9 0l7 7-7 7V5z" fill="currentColor"/></symbol>
   <symbol id="g-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.2-6 9.5-6 9.5 6 9.5 6-3.2 6-9.5 6-9.5-6-9.5-6z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
@@ -48,8 +49,11 @@
     <button id="pause-resume" class="btn primary" type="button"><svg><use href="#g-play"/></svg><span>Продолжить</span></button>
     <button id="pause-settings" class="btn" type="button"><svg><use href="#g-settings"/></svg><span>Настройки</span></button>
     <button id="pause-fullscreen" class="btn" type="button"><svg><use href="#g-eye"/></svg><span>На весь экран</span></button>
-    <label class="setting-row"><input id="chat-input" class="select" type="text" maxlength="120" placeholder="Сообщение комнате"></label>
-     <button id="chat-send" class="btn" type="button"><svg><use href="#g-info"/></svg><span>Отправить</span></button>
+     <section id="net-roster" class="net-roster" hidden aria-label="Игроки комнаты">
+       <div class="net-roster-title"><span>ИГРОКИ КОМНАТЫ</span><b id="net-roster-count">0/4</b></div>
+       <div id="net-roster-list" class="net-roster-list"></div>
+       <button id="net-close-room" class="btn danger" type="button" hidden>Закрыть комнату</button>
+     </section>
      <button id="pause-save" class="btn" type="button"><svg><use href="#g-check"/></svg><span>Сохранить</span></button>
      <button id="pause-home" class="btn quiet" type="button"><svg><use href="#g-back"/></svg><span>В терминал</span></button>
   </section>
@@ -63,7 +67,13 @@
     <input id="sens-range" class="range" type="range" min="1" max="10" step="0.1" value="1">
     <label class="setting-row" for="quality-select"><span>Качество графики</span><output id="quality-val">medium</output></label>
     <select id="quality-select" class="select"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option><option value="ultra">Ультра</option></select>
-    <label class="toggle-row"><span>Адаптивный FPS</span><input id="adaptive-check" type="checkbox" checked><i></i></label>
+    <label class="toggle-row"><span>Адаптивное качество</span><input id="adaptive-check" type="checkbox" checked><i></i></label>
+    <div class="quality-status" aria-live="polite">
+      <span>Режим <b id="quality-mode">Авто</b></span>
+      <span>Рендер <b id="quality-effective">1.00×</b></span>
+    </div>
+    <label class="toggle-row"><span>Показывать пинг</span><input id="ping-check" type="checkbox"><i></i></label>
+    <label class="toggle-row"><span>Показывать FPS</span><input id="fps-check" type="checkbox"><i></i></label>
     <label class="toggle-row"><span>Звуковое оформление</span><input id="game-sound-check" type="checkbox" checked><i></i></label>
     <label class="toggle-row"><span>Вибрация</span><input id="game-vibration-check" type="checkbox" checked><i></i></label>
     <button id="settings-close" class="btn primary" type="button"><svg><use href="#g-check"/></svg><span>Готово</span></button>
@@ -101,6 +111,27 @@
 
 <div id="wake" class="overlay wake" hidden><section class="dialog-card"><div class="eyebrow">ПРОБУЖДЕНИЕ</div><h2>Ты открываешь глаза…</h2><p>Потолок. Гул ламп. Рядом записка.</p></section></div>
  <canvas id="game" touch-action="none" aria-label="Игровой мир BACKROOMS"></canvas>
+<div id="net-status" class="net-status" hidden aria-live="polite">
+  <b id="net-room-code">ROOM</b><span id="net-player-count">1/4</span><small id="net-role">ИГРОК</small>
+</div>
+<div id="perf-indicator" class="perf-indicator" hidden aria-live="polite">
+  <span id="perf-fps" hidden>— FPS</span><span id="perf-ping" hidden>PING —</span>
+</div>
+<section id="chat-panel" class="game-chat" hidden aria-label="Чат комнаты">
+  <header class="game-chat-header">
+    <div class="game-chat-heading">
+      <span class="game-chat-kicker">СЕТЕВОЙ КАНАЛ</span>
+      <strong id="chat-title">КОМНАТА</strong>
+      <small id="chat-subtitle">Подключение…</small>
+    </div>
+    <button id="chat-close" class="chat-close" type="button" aria-label="Закрыть чат">×</button>
+  </header>
+  <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+  <form id="chat-form" class="chat-compose">
+    <input id="chat-input" type="text" maxlength="200" autocomplete="off" autocapitalize="sentences" placeholder="Написать сообщение…" aria-label="Текст сообщения">
+    <button id="chat-send" type="submit" aria-label="Отправить сообщение"><svg><use href="#g-play"/></svg></button>
+  </form>
+</section>
 <div id="fx" class="fx" aria-hidden="true"></div>
 
 <aside id="side" aria-label="Состояние персонажа">
@@ -146,7 +177,8 @@
   <div class="stat nearby"><svg><use href="#g-info"/></svg><span class="k">РЯДОМ</span><strong id="hud-prompt">—</strong></div>
 </div>
 
-<button id="pause-btn" class="icon-btn touch-only" type="button" aria-label="Пауза"><svg><use href="#g-pause"/></svg></button>
+<button id="pause-btn" class="icon-btn" type="button" aria-label="Пауза" title="Пауза"><svg><use href="#g-pause"/></svg></button>
+<button id="chat-toggle" class="icon-btn chat-toggle" type="button" aria-label="Открыть чат" aria-pressed="false" title="Чат" hidden><svg><use href="#g-chat"/></svg><span id="chat-unread" class="chat-unread" hidden>0</span></button>
 <button id="sprint-btn" class="round-btn touch-only" type="button" aria-label="Бег" aria-pressed="false"><svg><use href="#g-run"/></svg><span id="sprint-label">RUN</span></button>
 <button id="draw-arrow-btn" class="round-btn touch-only draw-arrow" type="button" aria-label="Рисовать стрелку" disabled hidden><svg><use href="#g-arrow"/></svg><span>ARROW</span></button>
 <button id="use-item-btn" class="round-btn touch-only use-item" type="button" aria-label="Съесть курицу" hidden><svg><use href="#g-food"/></svg><span>EAT</span></button>

@@ -8,6 +8,7 @@ import { initSwUpdate } from './sw-update.js';
 import { levels, byId } from '../levels/all.js';
 import { createNet } from '../engine/net.js';
 import { createEntity } from '../engine/entity.js';
+import { chunkLayout } from '../world/chunkgen.js';
 
 const $ = id => document.getElementById(id);
 const JOY_RADIUS = 58;
@@ -52,10 +53,10 @@ function hideJoy() {
   if (joystick) joystick.hidden = true;
   if (knob) knob.style.transform = 'translate(0px,0px)';
 }
-function setupTouch(canvas, input) {
+function setupTouch(canvas, input, isBlocked = () => false) {
   const split = () => window.innerWidth / 2;
   canvas.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'touch') return;
+    if (isBlocked() || event.pointerType !== 'touch') return;
     event.preventDefault();
     const left = event.clientX < split();
     touchPointers.set(event.pointerId, { left, x: event.clientX, y: event.clientY, originX: event.clientX, originY: event.clientY });
@@ -65,7 +66,7 @@ function setupTouch(canvas, input) {
     }
   }, { passive: false });
   canvas.addEventListener('pointermove', event => {
-    if (event.pointerType !== 'touch') return;
+    if (isBlocked() || event.pointerType !== 'touch') return;
     const pointer = touchPointers.get(event.pointerId);
     if (!pointer) return;
     event.preventDefault();
@@ -157,9 +158,26 @@ async function main() {
     const render = createRender(THREE, canvas, { quality: settings.quality || 'medium', adaptive: settings.adaptive !== false });
     const hud = createHud(document);
     const audio = createAudio({ volume: settings.sound === false ? 0 : 0.35 });
+    const netParams = new URLSearchParams(location.search);
+    const netRoom = netParams.get('room');
+    const heroNick = netParams.get('nick') || 'Странник';
+    const firstRoom = chunkLayout(level.seed || 1, 0, 0).spawn || { x: 8, z: 8 };
+    const initialNetworkSpawn = { x: firstRoom.x + 0.5, z: firstRoom.z + 0.5 };
+    const net = netRoom ? createNet() : null;
+    const remotePlayers = new Map();
+    const remoteTrailPositions = new Map();
+    let netMonster = null;
+    let joinedMessage = null;
+    let networkState = net ? 'connecting' : 'offline';
+    let networkSpawnApplied = false;
+    let networkStateTimer = 0;
+    let diagnosticsTimer = 0;
     let noteOpen = false;
     let toastTimer = 0;
     let sprintOn = false;
+    let chatOpen = false;
+    let chatUnread = 0;
+    const chatHistory = [];
 
     const showOverlay = (id, show) => { const element = $(id); if (element) element.hidden = !show; };
     document.addEventListener('pointerdown', event => {
@@ -171,7 +189,10 @@ async function main() {
       render, save, hud, THREE,
       worldModule: await import('../world/manual.js'),
       onState(state, detail) {
+        if (state !== 'play' && chatOpen) closeChat();
         showOverlay('pause', state === 'pause' && !noteOpen);
+        const rosterPanel = $('net-roster');
+        if (rosterPanel) rosterPanel.hidden = !net || state !== 'pause' || noteOpen;
         showOverlay('death', state === 'death');
         showOverlay('win', state === 'win');
         if (state === 'play') showOverlay('settings', false);
@@ -184,44 +205,270 @@ async function main() {
     });
 
     document.body.classList.add('ui-open');
-    const netParams = new URLSearchParams(location.search);
-     const netRoom = netParams.get('room');
-     const heroNick = netParams.get('nick') || 'Странник';
-     const net = netRoom ? createNet() : null;
-     const remotePlayers = new Map();
-     let netMonster = null;
-     if (net) {
-       net.join(netRoom, heroNick);
-       net.events.on('joined', m => { if (m.spawn) game.camera.setPos(m.spawn.x, m.spawn.z); showToast('Комната ' + m.room + ': ты ' + (m.id === m.host ? 'хост' : 'игрок'), 'system'); });
-       net.events.on('state', m => {
-         if (m.id === net.selfId) return;
-         let mesh = remotePlayers.get(m.id);
-         if (!mesh) {
-           mesh = new THREE.Group();
-           const bodyGeo = THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.28, 1.1, 4, 8) : new THREE.CylinderGeometry(0.28, 0.28, 1.7, 8);
-           const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color: '#3a3320', roughness: 0.9 }));
-           body.position.y = 0.85;
-           const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: '#4a4028', roughness: 0.9 }));
-           head.position.y = 1.62;
-           mesh.add(body, head);
-           render.scene.add(mesh);
-           remotePlayers.set(m.id, mesh);
-         }
-         mesh.position.set(m.x, 0, m.z);
-         mesh.rotation.y = m.yaw || 0;
-       });
-       net.events.on('roster', m => { const ids = new Set((m.roster || []).map(p => p.id)); for (const [id, mesh] of [...remotePlayers]) if (!ids.has(id)) { render.scene.remove(mesh); remotePlayers.delete(id); } });
-       net.events.on('teleport', m => { const lv = byId[m.to]; if (lv) { game.loadLevel(lv); game.start(); showToast('Телепорт: ' + (lv.name || m.to), 'system'); } });
-       net.events.on('closed', m => { showToast(m.reason || 'Комната закрыта', 'danger'); setTimeout(() => { location.href = './index.html'; }, 2200); });
-       net.events.on('kicked', m => { showToast(m.reason || 'Тебя выгнали', 'danger'); setTimeout(() => { location.href = './index.html'; }, 2200); });
-       net.events.on('chat', m => showToast(m.name + ': ' + m.text, 'system'));
-       net.events.on('monster-spawn', m => { if (netMonster) return; netMonster = createEntity(THREE, render.scene, { x: m.x, z: m.z, speed: 1.8, onKill: () => game.die('бактерия'), onScream: () => audio.scream?.(), onKnock: () => audio.knock?.() }); });
-       net.events.on('monster-despawn', () => { if (netMonster) { netMonster.dispose(); netMonster = null; } });
-       setInterval(() => { if (!game.running || game.paused) return; const p = game.camera.pos(); net.state(p.x, p.z, game.camera.yaw); if (netMonster) netMonster.update(0.1, p, true); }, 100);
-       game.events.on('exit', ({ next }) => { if (next) net.exit(next); });
-       bindPointerDown($('chat-send'), () => { const inp = $('chat-input'); const text = (inp?.value || '').trim(); if (text) { net.chat(text); inp.value = ''; } });
-     }
-     bindPointerDown($('pause-save'), () => { vibrate(save); const prev = save.getItem ? save.getItem('session', null) : null; save.setItem('session', { level: game.levelId, name: (prev && prev.name) || heroNick, universe: (prev && prev.universe) || Date.now(), ts: Date.now() }); showToast('Сохранено', 'system'); });
+    if ($('chat-toggle')) $('chat-toggle').hidden = !net;
+    function applyNetworkSpawn() {
+      if (!joinedMessage || !game.chunkWorld() || networkSpawnApplied) return;
+      networkSpawnApplied = true;
+      const spawn = joinedMessage.spawn;
+      if (!spawn || !Number.isFinite(Number(spawn.x)) || !Number.isFinite(Number(spawn.z))) return;
+      let target = { x: Number(spawn.x), z: Number(spawn.z) };
+      // Late joiners get a free neighboring cell instead of stacking exactly on the host.
+      if (joinedMessage.id !== joinedMessage.host) {
+        const world = game.chunkWorld();
+        const idSeed = String(joinedMessage.id || '').split('').reduce((sum, char) => sum + char.charCodeAt(0), 0);
+        const offsets = [];
+        for (const radius of [1.2, 1.65, 2.1]) {
+          for (let index = 0; index < 8; index++) {
+            const angle = (index + (idSeed % 8)) * Math.PI / 4;
+            offsets.push({ x: target.x + Math.cos(angle) * radius, z: target.z + Math.sin(angle) * radius });
+          }
+        }
+        target = offsets.find(point => world.isFree(point.x, point.z)) || world.playerPos();
+      }
+      const accepted = game.setNetworkSpawn(target.x, target.z);
+      if (!accepted) showToast('Серверная точка занята; использована безопасная точка комнаты', 'system');
+    }
+
+    function updateNetworkStatus() {
+      const panel = $('net-status');
+      if (!panel || !net) { if (panel) panel.hidden = true; return; }
+      panel.hidden = false;
+      const roster = net.roster || [];
+      const room = $('net-room-code');
+      const count = $('net-player-count');
+      const role = $('net-role');
+      if (room) room.textContent = net.roomCode || netRoom;
+      if (count) count.textContent = roster.length + '/4';
+      if (role) {
+        role.textContent = networkState === 'offline' ? 'НЕТ СВЯЗИ' : networkState === 'connecting' ? 'СВЯЗЬ…' : (net.isHost ? 'ХОСТ' : 'ИГРОК') + ' · ' + heroNick;
+      }
+    }
+
+    function updateChatStatus() {
+      const roster = net?.roster || [];
+      const title = $('chat-title');
+      const subtitle = $('chat-subtitle');
+      const toggle = $('chat-toggle');
+      const unread = $('chat-unread');
+      if (title) title.textContent = net?.roomCode || 'КОМНАТА';
+      if (subtitle) {
+        const status = networkState === 'connected' ? 'СВЯЗЬ УСТАНОВЛЕНА' : networkState === 'connecting' ? 'ПОДКЛЮЧЕНИЕ…' : 'НЕТ СВЯЗИ';
+        subtitle.textContent = status + ' · ' + roster.length + '/4';
+      }
+      if (toggle) {
+        toggle.disabled = !net || networkState !== 'connected';
+        toggle.classList.toggle('active', chatOpen);
+        toggle.setAttribute('aria-pressed', String(chatOpen));
+        toggle.setAttribute('aria-label', chatOpen ? 'Закрыть чат' : 'Открыть чат');
+      }
+      if (unread) {
+        unread.hidden = chatUnread < 1;
+        unread.textContent = chatUnread > 9 ? '9+' : String(chatUnread);
+      }
+    }
+
+    function appendChatMessage(message) {
+      const list = $('chat-messages');
+      if (!list) return;
+      const own = !!net && message.id === net.selfId;
+      const row = document.createElement('article');
+      row.className = 'chat-message' + (own ? ' own' : '') + (message.system ? ' system' : '');
+      const meta = document.createElement('div');
+      meta.className = 'chat-message-meta';
+      const sender = document.createElement('strong');
+      sender.textContent = message.system ? 'СИСТЕМА' : (message.name || 'Странник');
+      const time = document.createElement('time');
+      time.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      meta.append(sender, time);
+      const body = document.createElement('p');
+      body.textContent = String(message.text || '').slice(0, 200);
+      row.append(meta, body);
+      list.appendChild(row);
+      chatHistory.push(row);
+      while (chatHistory.length > 60) {
+        const old = chatHistory.shift();
+        old?.remove();
+      }
+      list.scrollTop = list.scrollHeight;
+      if (!chatOpen && !own && !message.system) chatUnread++;
+      updateChatStatus();
+    }
+
+    function openChat() {
+      if (!net || networkState !== 'connected') return;
+      chatOpen = true;
+      const panel = $('chat-panel');
+      if (panel) panel.hidden = false;
+      document.body.classList.add('chat-open');
+      try { if (document.pointerLockElement) document.exitPointerLock(); } catch {}
+      game.input.reset();
+      touchPointers.clear();
+      hideJoy();
+      chatUnread = 0;
+      updateChatStatus();
+      $('chat-input')?.focus();
+      requestAnimationFrame(() => {
+        const list = $('chat-messages');
+        if (list) list.scrollTop = list.scrollHeight;
+      });
+    }
+
+    function closeChat() {
+      chatOpen = false;
+      const panel = $('chat-panel');
+      if (panel) panel.hidden = true;
+      $('chat-input')?.blur();
+      document.body.classList.remove('chat-open');
+      updateChatStatus();
+    }
+
+    function sendChatMessage(event) {
+      event?.preventDefault?.();
+      const input = $('chat-input');
+      const message = (input?.value || '').trim();
+      if (!message || !net || networkState !== 'connected') return;
+      net.chat(message.slice(0, 200));
+      input.value = '';
+      input.focus();
+    }
+
+    function renderNetworkRoster(roster = net?.roster || []) {
+      const section = $('net-roster');
+      const list = $('net-roster-list');
+      const count = $('net-roster-count');
+      const closeButton = $('net-close-room');
+      if (!section || !list || !net) return;
+      const players = Array.isArray(roster) ? roster : [];
+      if (count) count.textContent = players.length + '/4';
+      if (closeButton) closeButton.hidden = !net.isHost;
+      list.textContent = '';
+      for (const player of players) {
+        const row = document.createElement('div');
+        row.className = 'net-player-row';
+        const name = document.createElement('span');
+        name.className = 'net-player-name';
+        name.textContent = player.name || 'Странник';
+        if (player.host || player.id === net.hostId) {
+          const hostBadge = document.createElement('small');
+          hostBadge.textContent = 'ХОСТ';
+          name.appendChild(hostBadge);
+        } else if (player.id === net.selfId) {
+          const selfBadge = document.createElement('small');
+          selfBadge.textContent = 'ВЫ';
+          name.appendChild(selfBadge);
+        }
+        row.appendChild(name);
+        if (net.isHost && player.id !== net.selfId) {
+          const actions = document.createElement('div');
+          actions.className = 'net-player-actions';
+          const addAction = (label, callback) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.addEventListener('click', callback);
+            actions.appendChild(button);
+          };
+          addAction(player.muted ? 'UNMUTE' : 'MUTE', () => net.mute(player.id));
+          addAction('KICK', () => net.kick(player.id));
+          addAction('KILL', () => net.kill(player.id));
+          row.appendChild(actions);
+        } else if (player.muted) {
+          const muted = document.createElement('small');
+          muted.className = 'net-player-muted';
+          muted.textContent = 'ЧАТ ОТКЛЮЧЁН';
+          row.appendChild(muted);
+        }
+        list.appendChild(row);
+      }
+      section.hidden = !game.paused;
+      updateNetworkStatus();
+      updateChatStatus();
+    }
+
+    if (net) {
+      net.join(netRoom, heroNick, initialNetworkSpawn);
+      net.events.on('joined', message => {
+        networkState = 'connected';
+        joinedMessage = message;
+        applyNetworkSpawn();
+        renderNetworkRoster(message.roster || []);
+        updateNetworkStatus();
+        updateChatStatus();
+        appendChatMessage({ system: true, text: 'Ты подключился к комнате ' + message.room });
+        showToast('Комната ' + message.room + ': ' + (message.id === message.host ? 'ты хост' : 'ты игрок'), 'system');
+      });
+      net.events.on('state', message => {
+        if (message.id === net.selfId) return;
+        const previous = remoteTrailPositions.get(message.id);
+        if (previous) {
+          const travelled = Math.hypot(Number(message.x) - previous.x, Number(message.z) - previous.z);
+          if (travelled >= 0.82 && travelled < 3) game.addPresenceTrail(Number(message.x), Number(message.z), Number(message.yaw) || 0, 'remote');
+        }
+        remoteTrailPositions.set(message.id, { x: Number(message.x) || 0, z: Number(message.z) || 0 });
+        let mesh = remotePlayers.get(message.id);
+        if (!mesh) {
+          mesh = new THREE.Group();
+          const bodyGeo = THREE.CapsuleGeometry ? new THREE.CapsuleGeometry(0.28, 1.1, 4, 8) : new THREE.CylinderGeometry(0.28, 0.28, 1.7, 8);
+          const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({ color: '#3a3320', roughness: 0.9 }));
+          body.position.y = 0.85;
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: '#4a4028', roughness: 0.9 }));
+          head.position.y = 1.62;
+          mesh.add(body, head);
+          render.scene.add(mesh);
+          remotePlayers.set(message.id, mesh);
+        }
+        mesh.position.set(message.x, 0, message.z);
+        mesh.rotation.y = message.yaw || 0;
+      });
+      net.events.on('roster', message => {
+        const ids = new Set((message.roster || []).map(player => player.id));
+        for (const [id, mesh] of [...remotePlayers]) {
+          if (!ids.has(id)) {
+            render.scene.remove(mesh);
+            mesh.traverse(object => {
+              object.geometry?.dispose?.();
+              if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose?.();
+            });
+            remotePlayers.delete(id);
+            remoteTrailPositions.delete(id);
+          }
+        }
+        renderNetworkRoster(message.roster || []);
+      });
+      net.events.on('teleport', message => {
+        const nextLevel = byId[message.to];
+        if (nextLevel) { loadWithWorld(nextLevel); showToast('Телепорт: ' + (nextLevel.name || message.to), 'system'); }
+      });
+      net.events.on('closed', message => { networkState = 'offline'; closeChat(); updateChatStatus(); showToast(message.reason || 'Комната закрыта', 'danger'); setTimeout(() => { location.href = './index.html'; }, 2200); });
+      net.events.on('kicked', message => { networkState = 'offline'; closeChat(); updateChatStatus(); showToast(message.reason || 'Тебя выгнали', 'danger'); setTimeout(() => { location.href = './index.html'; }, 2200); });
+      net.events.on('killed', () => game.die('хост ликвидировал тебя'));
+      net.events.on('chat', message => appendChatMessage(message));
+      net.events.on('offline', () => {
+        networkState = 'offline';
+        if (chatOpen) closeChat();
+        updateNetworkStatus();
+        updateChatStatus();
+      });
+      net.events.on('monster-spawn', message => {
+        if (netMonster) return;
+        netMonster = createEntity(THREE, render.scene, { x: message.x, z: message.z, speed: 1.8, onKill: () => game.die('бактерия'), onScream: () => audio.scream?.(), onKnock: () => audio.knock?.() });
+      });
+      net.events.on('monster-despawn', () => { if (netMonster) { netMonster.dispose(); netMonster = null; } });
+      networkStateTimer = setInterval(() => {
+        if (!game.running || game.paused) return;
+        const position = game.camera.pos();
+        net.state(position.x, position.z, game.camera.yaw);
+        if (netMonster) netMonster.update(0.1, position, true, game.presenceTarget());
+      }, 100);
+      game.events.on('exit', ({ next }) => { if (next) net.exit(next); });
+      $('chat-form')?.addEventListener('submit', sendChatMessage);
+      bindPointerDown($('chat-toggle'), () => chatOpen ? closeChat() : openChat());
+      bindPointerDown($('chat-close'), closeChat);
+      bindPointerDown($('net-close-room'), () => { if (net.isHost) net.close(); });
+      renderNetworkRoster();
+      updateChatStatus();
+    }
+    bindPointerDown($('pause-save'), () => { vibrate(save); const prev = save.getItem ? save.getItem('session', null) : null; save.setItem('session', { level: game.levelId, name: (prev && prev.name) || heroNick, universe: (prev && prev.universe) || Date.now(), ts: Date.now() }); showToast('Сохранено', 'system'); });
      function showToast(message, kind = 'info') {
       const toast = $('toast');
       const label = $('toast-message');
@@ -232,6 +479,26 @@ async function main() {
       toast.hidden = false;
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { toast.hidden = true; }, 2400);
+    }
+
+    function updateQualityInfo() {
+      const info = render.performanceInfo;
+      const mode = $('quality-mode');
+      const effective = $('quality-effective');
+      if (mode) mode.textContent = info.mode;
+      if (effective) effective.textContent = info.pixelRatio.toFixed(2) + '×' + (info.adaptiveSteps ? ' · −' + info.adaptiveSteps : '');
+    }
+
+    function updateDiagnostics() {
+      const current = readSettings(save);
+      hud.setDiagnostics({
+        fps: render.fps,
+        ping: net ? net.pingMs : null,
+        showFps: current.fpsShow === true,
+        showPing: current.ping === true
+      });
+      updateQualityInfo();
+      updateNetworkStatus();
     }
 
     function openNote(lore) {
@@ -333,6 +600,7 @@ async function main() {
     if (qualitySelect) qualitySelect.value = quality;
     if (qualityValue) qualityValue.textContent = quality;
     if (adaptiveCheck) adaptiveCheck.checked = readSettings(save).adaptive !== false;
+    updateQualityInfo();
     qualitySelect?.addEventListener('change', () => {
       const value = qualitySelect.value;
       if (qualityValue) qualityValue.textContent = value;
@@ -345,23 +613,32 @@ async function main() {
       render.setAdaptive(adaptiveCheck.checked);
     });
     const soundCheck = $('game-sound-check'), vibrationCheck = $('game-vibration-check');
+    const pingCheck = $('ping-check'), fpsCheck = $('fps-check');
+    if (pingCheck) pingCheck.checked = readSettings(save).ping === true;
+    if (fpsCheck) fpsCheck.checked = readSettings(save).fpsShow === true;
+    pingCheck?.addEventListener('change', () => { save.setSettings({ ping: pingCheck.checked }); updateDiagnostics(); });
+    fpsCheck?.addEventListener('change', () => { save.setSettings({ fpsShow: fpsCheck.checked }); updateDiagnostics(); });
     if (soundCheck) soundCheck.checked = readSettings(save).sound !== false;
     if (vibrationCheck) vibrationCheck.checked = readSettings(save).vibration !== false;
     soundCheck?.addEventListener('change', () => { save.setSettings({ sound: soundCheck.checked }); applySound(); });
     vibrationCheck?.addEventListener('change', () => save.setSettings({ vibration: vibrationCheck.checked }));
-    render.onAdaptive = message => showToast(message, 'system');
+    render.onAdaptive = message => { showToast(message, 'system'); updateQualityInfo(); };
+    diagnosticsTimer = setInterval(updateDiagnostics, 300);
+    updateDiagnostics();
 
     async function loadWithWorld(lv) {
-       game.loadLevel(lv);
-       if (lv.chunked) {
-         const CW = await import('../world/chunkworld.js');
-         game.attachChunkWorld(new CW.ChunkWorld(THREE, { seed: lv.seed || 1, chunkSize: 16, viewDistance: 2, biome: lv.biome || {} }, render.scene));
-       }
-       game.start();
-     }
+      // A multiplayer room uses one shared, seeded chunk world rather than the single-player lobby cell.
+      const sessionLevel = net ? { ...lv, chunked: true } : lv;
+      game.loadLevel(sessionLevel);
+      if (sessionLevel.chunked) {
+        const CW = await import('../world/chunkworld.js');
+        game.attachChunkWorld(new CW.ChunkWorld(THREE, { seed: sessionLevel.seed || 1, chunkSize: 16, viewDistance: 2, biome: sessionLevel.biome || {} }, render.scene));
+        applyNetworkSpawn();
+      }
+      game.start();
+    }
      bindPointerDown($('death-retry'), () => {
       loadWithWorld(level);
-      game.start();
       showOverlay('death', false);
     });
     bindPointerDown($('win-next'), () => {
@@ -370,14 +647,14 @@ async function main() {
       if (nextLevel) {
         showOverlay('win', false);
         loadWithWorld(nextLevel);
-        game.start();
       } else location.href = './index.html';
     });
     homeButton(document);
 
-    setupTouch(canvas, game.input);
+    setupTouch(canvas, game.input, () => chatOpen);
     canvas.addEventListener('contextmenu', event => event.preventDefault());
     canvas.addEventListener('pointerdown', event => {
+      if (chatOpen) return;
       if (event.pointerType === 'mouse' && event.button === 2) {
         event.preventDefault();
         game.setArrowDrawing(true);
@@ -392,9 +669,21 @@ async function main() {
     });
     window.addEventListener('blur', () => game.setArrowDrawing(false));
     canvas.addEventListener('pointermove', event => {
-      if (event.pointerType === 'mouse' && document.pointerLockElement === canvas) game.input.addLook(event.movementX, event.movementY);
+      if (!chatOpen && event.pointerType === 'mouse' && document.pointerLockElement === canvas) game.input.addLook(event.movementX, event.movementY);
     });
     window.addEventListener('keydown', event => {
+      const target = event.target;
+      const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
+      if (chatOpen) {
+        if (event.code === 'Escape') { event.preventDefault(); closeChat(); }
+        return;
+      }
+      if (typing) return;
+      if (net && networkState === 'connected' && event.code === 'KeyT' && !event.repeat) {
+        event.preventDefault();
+        openChat();
+        return;
+      }
       if (event.code === 'Escape') {
         if (noteOpen) closeNote();
         else if (game.paused) game.resume();
@@ -405,7 +694,11 @@ async function main() {
       }
       game.input.setKey(event.code, true, event.repeat);
     });
-    window.addEventListener('keyup', event => game.input.setKey(event.code, false));
+    window.addEventListener('keyup', event => {
+      const target = event.target;
+      const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
+      if (!chatOpen && !typing) game.input.setKey(event.code, false);
+    });
 
     game.events.on('level-loaded', ({ config }) => {
       audio.startAmbient(config?.ambient);
@@ -446,7 +739,6 @@ async function main() {
         setTimeout(() => { hint.hidden = true; }, 6000);
       }
       loadWithWorld(level);
-      game.start();
        if (/[?&]intro=1/.test(location.search)) {
          const wake = $('wake');
          if (wake) { wake.hidden = false; setTimeout(() => { wake.hidden = true; openNote({ title: 'Записка', text: 'Проснись. Не беги по коридорам. Ищи зелёный свет. Еда и вода — в секторах. Сохраняйся через паузу.' }); }, 2200); }
@@ -455,11 +747,20 @@ async function main() {
 
     initSwUpdate(window, document, 'update-toast');
     window.addEventListener('pagehide', () => {
-      game.manualWorld()?.dispose?.();
-       net?.leave?.();
-       if (netMonster) netMonster.dispose();
-      game.entity?.()?.dispose?.();
-      game.chunkWorld?.()?.dispose?.();
+      if (networkStateTimer) clearInterval(networkStateTimer);
+      if (diagnosticsTimer) clearInterval(diagnosticsTimer);
+      net?.leave?.();
+      if (netMonster) { netMonster.dispose(); netMonster = null; }
+      for (const mesh of remotePlayers.values()) {
+        render.scene.remove(mesh);
+        mesh.traverse(object => {
+          object.geometry?.dispose?.();
+          if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose?.();
+        });
+      }
+      remotePlayers.clear();
+      remoteTrailPositions.clear();
+      game.dispose?.();
       audio.dispose?.();
       render.dispose?.();
       touchPointers.clear();
