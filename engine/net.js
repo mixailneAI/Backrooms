@@ -104,7 +104,7 @@ export function createNet() {
       pendingSpawn = spawn;
       return connect();
     },
-    join(code, nickname, spawn = null) {
+    join(code, nickname, spawn = null, isPrivate = false) {
       room = String(code).toUpperCase();
       nick = nickname;
       priv = false;

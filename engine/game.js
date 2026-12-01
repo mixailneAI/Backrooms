@@ -321,7 +321,7 @@ export function createGame(ctx) {
     manualWorld?.update?.(time);
     trails?.update?.(dt);
     if (entity) entity.update(dt, camera.pos(), running && !paused, trails?.latest?.(12) || null);
-    if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); }
+    if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; const ccx = chunkWorld.center.cx, ccz = chunkWorld.center.cz; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); if (chunkWorld.center.cx !== ccx || chunkWorld.center.cz !== ccz) render?.invalidateShadows?.(); }
     const actions = input.consumeActions();
     for (const a of actions) {
       if (a === 'interact') {

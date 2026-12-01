@@ -148,23 +148,76 @@ export function initTerminal(doc = document, win = globalThis, opts = {}) {
   }
 
   listen(g('play-btn'), 'click', () => { renderStats(); renderLevels(); openPanel('level-panel'); });
-  listen(g('network-btn'), 'click', async () => {
-    openPanel('network-panel');
-    const list = g('server-list');
-    if (!list) return;
-    list.textContent = '';
-    const servers = await fetchServers();
-    if (!servers.length) { const e = doc.createElement('div'); e.className = 'empty'; e.textContent = 'Нет активных серверов. Создай комнату.'; list.appendChild(e); }
-    servers.forEach(sv => {
-      const card = doc.createElement('button'); card.type = 'button'; card.className = 'card';
-      const b = doc.createElement('b'); b.textContent = sv.name || sv.id;
-      const sm = doc.createElement('small'); sm.textContent = (sv.players || 0) + '/4 · код ' + sv.id;
-      card.append(b, sm);
-      listen(card, 'click', () => { const nick = (g('nick-input')?.value || '').trim() || 'Странник'; win.location.href = './game.html?id=l0&room=' + encodeURIComponent(sv.id) + '&nick=' + encodeURIComponent(nick); });
-      list.appendChild(card);
-    });
+  let mpTab = 'all', mpQuery = '', mpServers = [], mpPing = null;
+const mpRead = k => { try { return JSON.parse(win.localStorage.getItem(k) || '[]'); } catch { return []; } };
+const mpWrite = (k, v) => { try { win.localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+function mpRow(sv) {
+  const row = doc.createElement('div'); row.className = 'mp-row'; row.setAttribute('role', 'row');
+  const name = doc.createElement('span'); name.className = 'mp-name';
+  const flag = doc.createElement('i'); flag.className = 'mp-flag'; flag.textContent = 'RU';
+  const title = doc.createElement('b'); title.textContent = sv.name || sv.id;
+  const tags = doc.createElement('span'); tags.className = 'mp-tags';
+  ['КООП', '4 MAX'].forEach(t => { const b = doc.createElement('em'); b.textContent = t; tags.appendChild(b); });
+  if (sv.private) { const l = doc.createElement('em'); l.className = 'lock'; l.textContent = 'ЗАКРЫТ'; tags.appendChild(l); }
+  const fav = doc.createElement('button'); fav.type = 'button'; fav.className = 'mp-fav' + (mpRead('br.mp.fav').includes(sv.id) ? ' on' : ''); fav.textContent = '★'; fav.setAttribute('aria-label', 'В избранное');
+  listen(fav, 'click', e => { e.stopPropagation(); const f = mpRead('br.mp.fav'); const i = f.indexOf(sv.id); if (i >= 0) f.splice(i, 1); else f.push(sv.id); mpWrite('br.mp.fav', f); mpRender(); });
+  name.append(flag, title, tags, fav);
+  const mode = doc.createElement('span'); mode.className = 'mp-mode'; mode.textContent = 'ВЫЖИВАНИЕ';
+  const players = doc.createElement('span'); players.className = 'mp-players'; players.textContent = (sv.players || 0) + '/4';
+  const ping = doc.createElement('span'); ping.className = 'mp-ping';
+  const ms = mpPing == null ? 0 : mpPing;
+  ping.dataset.q = ms < 80 ? 'good' : ms < 160 ? 'mid' : 'bad';
+  ping.title = ms + ' ms';
+  for (let i = 0; i < 4; i++) ping.appendChild(doc.createElement('i'));
+  row.append(name, mode, players, ping);
+  listen(row, 'click', () => {
+    const nick = (g('nick-input')?.value || '').trim() || 'Странник';
+    const h = mpRead('br.mp.hist'); const hi = h.indexOf(sv.id); if (hi >= 0) h.splice(hi, 1); h.unshift(sv.id);
+    mpWrite('br.mp.hist', h.slice(0, 12));
+    win.location.href = './game.html?id=l0&room=' + encodeURIComponent(sv.id) + '&nick=' + encodeURIComponent(nick);
   });
-  listen(g('network-back'), 'click', closePanels);
+  return row;
+}
+function mpRender() {
+  const list = g('server-list'); if (!list) return;
+  const fav = mpRead('br.mp.fav'), hist = mpRead('br.mp.hist');
+  let rows = mpServers.slice();
+  if (mpTab === 'fav') rows = rows.filter(x => fav.includes(x.id));
+  if (mpTab === 'hist') rows = hist.map(id => rows.find(x => x.id === id)).filter(Boolean);
+  if (mpQuery) rows = rows.filter(x => String(x.name || x.id).toLowerCase().includes(mpQuery));
+  rows.sort((a, b) => (b.players || 0) - (a.players || 0));
+  list.textContent = '';
+  if (!rows.length) { const e = doc.createElement('div'); e.className = 'mp-empty'; e.textContent = mpServers.length ? 'Ничего не найдено.' : 'Активных серверов нет. Создай комнату.'; list.appendChild(e); }
+  rows.forEach(sv => list.appendChild(mpRow(sv)));
+  setText('mp-servers', mpServers.length);
+  setText('mp-online', mpServers.reduce((sum, x) => sum + (x.players || 0), 0));
+}
+async function mpLoad() {
+  const t0 = performance.now();
+  mpServers = await fetchServers();
+  mpPing = Math.round(performance.now() - t0);
+  mpRender();
+}
+listen(g('network-btn'), 'click', () => { openPanel('network-panel'); mpLoad(); });
+['all', 'fav', 'hist'].forEach(t => listen(g('mp-tab-' + t), 'click', () => {
+  mpTab = t;
+  ['all', 'fav', 'hist'].forEach(k => g('mp-tab-' + k)?.classList.toggle('active', k === t));
+  mpRender();
+}));
+listen(g('mp-search'), 'input', e => { mpQuery = String(e.currentTarget?.value || '').toLowerCase(); mpRender(); });
+listen(g('mp-refresh'), 'click', mpLoad);
+listen(g('create-room-btn'), 'click', () => {
+  const nick = (g('nick-input')?.value || '').trim() || 'Странник';
+  const code = 'R' + Math.random().toString(36).slice(2, 7).toUpperCase();
+  const priv = g('mp-private')?.checked ? '&private=1' : '';
+  win.location.href = './game.html?id=l0&room=' + code + '&nick=' + encodeURIComponent(nick) + priv;
+});
+listen(g('join-room-btn'), 'click', () => {
+  const code = (g('room-code-input')?.value || '').trim().toUpperCase();
+  const nick = (g('nick-input')?.value || '').trim() || 'Странник';
+  if (code) win.location.href = './game.html?id=l0&room=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick);
+});
+listen(g('network-back'), 'click', closePanels);
   listen(g('create-room-btn'), 'click', () => { const nick = (g('nick-input')?.value || '').trim() || 'Странник'; const code = 'R' + Math.random().toString(36).slice(2, 7).toUpperCase(); win.location.href = './game.html?id=l0&room=' + code + '&nick=' + encodeURIComponent(nick); });
   listen(g('join-room-btn'), 'click', () => { const code = (g('room-code-input')?.value || '').trim().toUpperCase(); const nick = (g('nick-input')?.value || '').trim() || 'Странник'; if (code) win.location.href = './game.html?id=l0&room=' + encodeURIComponent(code) + '&nick=' + encodeURIComponent(nick); });
   listen(g('settings-btn'), 'click', () => { syncSettings(); openPanel('settings-panel'); });

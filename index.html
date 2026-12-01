@@ -42,7 +42,7 @@ button{font:inherit;color:inherit;background:#14100a;border:1px solid #3a2f14;bo
 
 <nav id="menu" aria-label="Главное меню">
   <button id="play-btn" class="btn primary" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-play"/></svg><span>ИГРАТЬ</span></button>
-  <button id="network-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-network"/></svg><span>СЕТЬ</span></button>
+  <button id="network-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-network"/></svg><span>МУЛЬТИПЛЕЕР</span></button>
    <button id="settings-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-gear"/></svg><span>НАСТРОЙКИ</span></button>
   <button id="exit-btn" class="btn" type="button"><svg width="22" height="22" aria-hidden="true"><use href="#i-exit"/></svg><span>ВЫХОД</span></button>
 </nav>
@@ -67,10 +67,12 @@ button{font:inherit;color:inherit;background:#14100a;border:1px solid #3a2f14;bo
   <div class="pn-foot"><button id="enter-btn" class="btn primary" type="button" disabled>НАЧАТЬ</button></div>
 </section>
 
-<section id="network-panel" class="panel" hidden aria-label="Мультиплеер">
-   <div class="pn-head"><button id="network-back" class="btn small" type="button"><svg width="20" height="20" aria-hidden="true"><use href="#i-back"/></svg><span>НАЗАД</span></button><h2>СЕТЬ</h2></div>
-   <div class="pn-body"><div id="server-list"></div><input id="nick-input" class="select" type="text" maxlength="16" placeholder="Имя персонажа"><button id="create-room-btn" class="btn primary" type="button">СОЗДАТЬ КОМНАТУ</button><input id="room-code-input" class="select" type="text" maxlength="8" placeholder="Код комнаты"><button id="join-room-btn" class="btn" type="button">ВОЙТИ</button></div>
- </section>
+<section id="network-panel" class="panel mp" hidden aria-label="Мультиплеер">
+<div class="pn-head"><button id="network-back" class="btn small" type="button"><svg width="20" height="20" aria-hidden="true"><use href="#i-back"/></svg><span>НАЗАД</span></button><h2>МУЛЬТИПЛЕЕР</h2><div class="mp-stats"><div><b id="mp-servers">0</b><span>СЕРВЕРОВ</span></div><div><b id="mp-online">0</b><span>ИГРОКОВ ОНЛАЙН</span></div></div></div>
+<div class="mp-toolbar"><div class="mp-tabs"><button id="mp-tab-all" class="mp-tab active" type="button">ВСЕ</button><button id="mp-tab-fav" class="mp-tab" type="button">ИЗБРАННОЕ</button><button id="mp-tab-hist" class="mp-tab" type="button">ИСТОРИЯ</button></div><label class="mp-search"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="mp-search" type="search" placeholder="Поиск сервера" autocomplete="off"></label><button id="mp-refresh" class="btn small" type="button">ОБНОВИТЬ</button></div>
+<div class="mp-table" role="table"><div class="mp-row mp-head" role="row"><span>СЕРВЕР</span><span>РЕЖИМ</span><span>ИГРОКИ</span><span>ПИНГ</span></div><div id="server-list" class="mp-body"></div></div>
+<div class="mp-foot"><input id="nick-input" class="select" type="text" maxlength="16" placeholder="Имя персонажа"><input id="room-code-input" class="select" type="text" maxlength="8" placeholder="Код комнаты"><button id="join-room-btn" class="btn" type="button">ВОЙТИ</button><label class="mp-private"><input id="mp-private" type="checkbox"><span>Приватная</span></label><button id="create-room-btn" class="btn primary" type="button">СОЗДАТЬ КОМНАТУ</button></div>
+</section>
  <section id="settings-panel" class="panel" hidden aria-label="Настройки">
   <div class="pn-head"><button id="settings-back" class="btn small" type="button"><svg width="20" height="20" aria-hidden="true"><use href="#i-back"/></svg><span>НАЗАД</span></button><h2>НАСТРОЙКИ</h2></div>
   <div class="pn-body form">

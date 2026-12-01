@@ -386,7 +386,7 @@ async function main() {
     }
 
     if (net) {
-      net.join(netRoom, heroNick, initialNetworkSpawn);
+      net.join(netRoom, heroNick, initialNetworkSpawn, netParams.get('private') === '1');
       net.events.on('joined', message => {
         networkState = 'connected';
         joinedMessage = message;
@@ -452,6 +452,7 @@ async function main() {
       net.events.on('monster-spawn', message => {
         if (netMonster) return;
         netMonster = createEntity(THREE, render.scene, { x: message.x, z: message.z, speed: 1.8, onKill: () => game.die('бактерия'), onScream: () => audio.scream?.(), onKnock: () => audio.knock?.() });
+sysNotify('Сигнатура движения за спиной', 'danger');
       });
       net.events.on('monster-despawn', () => { if (netMonster) { netMonster.dispose(); netMonster = null; } });
       networkStateTimer = setInterval(() => {
@@ -626,18 +627,8 @@ async function main() {
     diagnosticsTimer = setInterval(updateDiagnostics, 300);
     updateDiagnostics();
 
-    async function loadWithWorld(lv) {
-      // A multiplayer room uses one shared, seeded chunk world rather than the single-player lobby cell.
-      const sessionLevel = net ? { ...lv, chunked: true } : lv;
-      game.loadLevel(sessionLevel);
-      if (sessionLevel.chunked) {
-        const CW = await import('../world/chunkworld.js');
-        game.attachChunkWorld(new CW.ChunkWorld(THREE, { seed: sessionLevel.seed || 1, chunkSize: 16, viewDistance: 2, biome: sessionLevel.biome || {} }, render.scene));
-        applyNetworkSpawn();
-      }
-      game.start();
-    }
-     bindPointerDown($('death-retry'), () => {
+    // loadWithWorld живёт в boot-секции ниже
+bindPointerDown($('death-retry'), () => {
       loadWithWorld(level);
       showOverlay('death', false);
     });
@@ -724,28 +715,67 @@ async function main() {
     game.events.on('door-open', () => { audio.door(); showToast('Дверь открыта', 'door'); });
     game.events.on('noclip-open', () => { audio.noclip(); showToast('Проход открыт', 'door'); });
     game.events.on('win', () => { audio.stopAmbient(); audio.win(); });
-    game.events.on('entity-scream', () => audio.scream());
-     game.events.on('entity-knock', () => { audio.knock(); showToast('Ты слышишь стук…', 'danger'); });
+    game.events.on('entity-scream', () => { audio.scream(); sysNotify('Бактерия вышла на охоту', 'danger'); });
+     game.events.on('entity-knock', () => { audio.knock(); showToast('Ты слышишь стук…', 'danger'); sysNotify('Стук за стеной', 'danger'); });
      game.events.on('die', () => { audio.stopAmbient(); audio.die(); });
 
-    gestureUnlock(window, () => {
-      audio.unlock();
-      applySound();
-      enterFullscreen(document);
-      requestAnimationFrame(() => document.body.classList.remove('ui-open'));
-      const hint = $('touch-hint');
-      if (hint && isTouchDevice()) {
-        hint.hidden = false;
-        setTimeout(() => { hint.hidden = true; }, 6000);
-      }
-      loadWithWorld(level);
-       if (/[?&]intro=1/.test(location.search)) {
-         const wake = $('wake');
-         if (wake) { wake.hidden = false; setTimeout(() => { wake.hidden = true; openNote({ title: 'Записка', text: 'Проснись. Не беги по коридорам. Ищи зелёный свет. Еда и вода — в секторах. Сохраняйся через паузу.' }); }, 2200); }
-       }
-    });
-
-    initSwUpdate(window, document, 'update-toast');
+    const bootScreen = $('boot-screen'), bootBar = $('boot-bar'), bootStatus = $('boot-status'), bootEnter = $('boot-enter');
+let sysFeedTimer = 0;
+function sysNotify(text, kind = 'info') {
+  const feed = $('sys-feed'), label = $('sys-feed-text');
+  if (!feed || !label) return;
+  label.textContent = text;
+  feed.dataset.kind = kind;
+  feed.hidden = false;
+  clearTimeout(sysFeedTimer);
+  sysFeedTimer = setTimeout(() => { feed.hidden = true; }, 4200);
+}
+function bootProgress(p, label) {
+  if (bootBar) bootBar.style.width = Math.round(p * 100) + '%';
+  if (bootStatus && label) bootStatus.textContent = label;
+}
+async function prepareWorld(lv, interactive) {
+  if (bootScreen) bootScreen.hidden = false;
+  if (bootEnter) bootEnter.hidden = true;
+  bootProgress(0.15, 'Генерация сектора…');
+  await new Promise(r => requestAnimationFrame(r));
+  const sessionLevel = net ? { ...lv, chunked: true } : lv;
+  game.loadLevel(sessionLevel);
+  bootProgress(0.55, 'Построение геометрии…');
+  await new Promise(r => requestAnimationFrame(r));
+  if (sessionLevel.chunked) {
+    const CW = await import('../world/chunkworld.js');
+    game.attachChunkWorld(new CW.ChunkWorld(THREE, { seed: sessionLevel.seed || 1, chunkSize: 16, viewDistance: 2, biome: sessionLevel.biome || {} }, render.scene));
+    applyNetworkSpawn();
+  }
+  bootProgress(0.8, 'Компиляция шейдеров…');
+  await new Promise(r => requestAnimationFrame(r));
+  render.render();
+  bootProgress(1, 'Сектор готов');
+  if (interactive) { if (bootEnter) bootEnter.hidden = false; }
+  else { if (bootScreen) bootScreen.hidden = true; game.start(); }
+}
+async function loadWithWorld(lv) {
+  await prepareWorld(lv, false);
+  sysNotify('Переход: ' + (lv.name || lv.id), 'system');
+}
+bindPointerDown(bootEnter, () => {
+  audio.unlock();
+  applySound();
+  enterFullscreen(document);
+  if (bootScreen) bootScreen.hidden = true;
+  document.body.classList.remove('ui-open');
+  const hint = $('touch-hint');
+  if (hint && isTouchDevice()) { hint.hidden = false; setTimeout(() => { hint.hidden = true; }, 6000); }
+  game.start();
+  sysNotify('Сектор загружен. Найди выход.', 'system');
+  if (/[?&]intro=1/.test(location.search)) {
+    const wake = $('wake');
+    if (wake) { wake.hidden = false; setTimeout(() => { wake.hidden = true; openNote({ title: 'Записка', text: 'Проснись. Не беги по коридорам. Ищи зелёный свет. Еда и вода — в секторах. Сохраняйся через паузу.' }); }, 2200); }
+  }
+});
+prepareWorld(level, true);
+initSwUpdate(window, document, 'update-toast');
     window.addEventListener('pagehide', () => {
       if (networkStateTimer) clearInterval(networkStateTimer);
       if (diagnosticsTimer) clearInterval(diagnosticsTimer);

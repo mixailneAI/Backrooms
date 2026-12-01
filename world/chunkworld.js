@@ -3,6 +3,7 @@ import { makeTexturedClone, makeDetailMaps } from './textures.js';
 import { prng } from '../core/prng.js';
 const keyOf = (cx, cz) => cx + '|' + cz;
 const arrowCache = new WeakMap();
+const geoCache = new WeakMap();
 function arrowTexture(THREE) {
   if (arrowCache.has(THREE)) return arrowCache.get(THREE);
   const c = document.createElement('canvas'); c.width = 256; c.height = 128;
@@ -17,30 +18,36 @@ function arrowTexture(THREE) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   arrowCache.set(THREE, t); return t;
 }
-
-const glowCache = new WeakMap();
-const signCache = new Map();
-function glowTexture(THREE) {
-  if (glowCache.has(THREE)) return glowCache.get(THREE);
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const x = c.getContext('2d');
-  const g = x.createRadialGradient(64, 64, 2, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,244,190,0.85)'); g.addColorStop(0.3, 'rgba(255,220,120,0.32)'); g.addColorStop(1, 'rgba(255,198,70,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  glowCache.set(THREE, t); return t;
-}
-function signTexture(THREE, color, text) {
-  const k = color + '|' + text;
-  if (signCache.has(k)) return signCache.get(k);
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-  const x = c.getContext('2d');
-  x.fillStyle = 'rgba(10,8,3,0.88)'; x.fillRect(0, 0, 256, 128);
-  x.strokeStyle = color; x.lineWidth = 6; x.strokeRect(6, 6, 244, 116);
-  x.fillStyle = color; x.font = 'bold 64px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.fillText(text, 128, 68);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  signCache.set(k, t); return t;
+function geos(T) {
+  if (geoCache.has(T)) return geoCache.get(T);
+  const g = {
+    arrow: new T.PlaneGeometry(0.95, 0.48),
+    lamp: new T.PlaneGeometry(1.5, 0.8),
+    bottleBody: new T.CylinderGeometry(0.115, 0.132, 0.34, 20),
+    bottleShoulder: new T.CylinderGeometry(0.067, 0.115, 0.065, 20),
+    bottleNeck: new T.CylinderGeometry(0.052, 0.067, 0.105, 16),
+    bottleCap: new T.CylinderGeometry(0.057, 0.057, 0.065, 14),
+    bottleLabel: new T.CylinderGeometry(0.118, 0.118, 0.105, 20, 1, true),
+    meat: new T.CylinderGeometry(0.14, 0.155, 0.075, 18),
+    bone: new T.CylinderGeometry(0.025, 0.035, 0.18, 10),
+    boneEnd: new T.SphereGeometry(0.045, 10, 8),
+    crisp: new T.SphereGeometry(0.028, 8, 6),
+    canBody: new T.CylinderGeometry(0.09, 0.09, 0.31, 18),
+    canCap: new T.CylinderGeometry(0.055, 0.065, 0.075, 16),
+    canBand: new T.CylinderGeometry(0.091, 0.091, 0.085, 18, 1, true),
+    nozzle: new T.CylinderGeometry(0.018, 0.025, 0.025, 10),
+    camBody: new T.BoxGeometry(0.22, 0.14, 0.11),
+    camLens: new T.CylinderGeometry(0.05, 0.06, 0.07, 16),
+    camRing: new T.TorusGeometry(0.055, 0.008, 6, 16),
+    camFlash: new T.BoxGeometry(0.05, 0.03, 0.02),
+    packBody: new T.BoxGeometry(0.31, 0.34, 0.17),
+    packFlap: new T.BoxGeometry(0.32, 0.09, 0.19),
+    packPocket: new T.BoxGeometry(0.22, 0.13, 0.045),
+    packStrap: new T.BoxGeometry(0.055, 0.35, 0.045)
+  };
+  for (const k in g) g[k].userData.shared = true;
+  geoCache.set(T, g);
+  return g;
 }
 export class ChunkWorld {
   constructor(THREE, cfg = {}, scene) {
@@ -57,6 +64,8 @@ export class ChunkWorld {
     this.yaw = 0;
     this.center = { cx: 0, cz: 0 };
     this.root = new THREE.Group(); scene.add(this.root);
+    this.arrowMat = new THREE.MeshBasicMaterial({ color: '#0b0b0b', map: arrowTexture(THREE), transparent: true, alphaTest: 0.05, depthWrite: false, side: THREE.DoubleSide });
+    this.lampMat = new THREE.MeshStandardMaterial({ color: '#fff2b0', emissive: '#fff2b0', emissiveIntensity: 2.2, roughness: 0.3, side: THREE.DoubleSide });
     this.stream(true);
   }
   paletteFor(type) { const v = (this.biome.palette || {})[type]; return typeof v === 'string' ? { base: v } : (v || {}); }
@@ -69,46 +78,55 @@ export class ChunkWorld {
     const m = new this.THREE.MeshStandardMaterial({ map, bumpMap: det.bumpMap, bumpScale: 0.02, normalMap: det.normalMap, roughness: 0.92, metalness: 0.02 });
     this.matCache.set(k, m); return m;
   }
-  addLamp(g, x, z) {
-    const T = this.THREE;
-    const mat = new T.MeshStandardMaterial({ color: '#fff2b0', emissive: '#fff2b0', emissiveIntensity: 2.2, roughness: 0.3, side: T.DoubleSide });
-    const panel = new T.Mesh(new T.PlaneGeometry(1.5, 0.8), mat);
-    panel.rotation.x = -Math.PI / 2; panel.position.set(x, this.height - 0.03, z);
-    g.add(panel);
-    const sm = new T.SpriteMaterial({ map: glowTexture(T), color: '#fff2b0', transparent: true, opacity: 0.3, blending: T.AdditiveBlending, depthWrite: false });
-    const sp = new T.Sprite(sm); sp.position.set(x, this.height - 0.2, z); sp.scale.set(3.4, 2.6, 1);
-    g.add(sp);
-  }
-  addSign() {}
   pickupMesh(kind) {
-    const T = this.THREE; const g = new T.Group();
+    const T = this.THREE, G = geos(T), g = new T.Group();
+    const std = (color, rough, metal, extra) => new T.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal || 0 }, extra || {}));
     if (kind === 'water') {
-      const glass = new T.MeshStandardMaterial({ color: '#bfefff', transparent: true, opacity: 0.55, roughness: 0.12 });
-      g.add(new T.Mesh(new T.CylinderGeometry(0.11, 0.13, 0.32, 16), glass));
-      const cap = new T.Mesh(new T.CylinderGeometry(0.055, 0.055, 0.06, 12), new T.MeshStandardMaterial({ color: '#477d4d', roughness: 0.6 }));
-      cap.position.y = 0.19; g.add(cap);
+      const glass = std('#b9e8d2', 0.1, 0.02, { transparent: true, opacity: 0.5, depthWrite: false });
+      const body = new T.Mesh(G.bottleBody, glass);
+      const shoulder = new T.Mesh(G.bottleShoulder, glass); shoulder.position.y = 0.17;
+      const neck = new T.Mesh(G.bottleNeck, glass); neck.position.y = 0.215;
+      const cap = new T.Mesh(G.bottleCap, std('#477d4d', 0.58, 0.04)); cap.position.y = 0.295;
+      const label = new T.Mesh(G.bottleLabel, std('#f7f0d7', 0.72, 0, { transparent: true, opacity: 0.85, side: T.DoubleSide })); label.position.y = -0.015;
+      const liquid = new T.Mesh(G.bottleBody, std('#7fc4a8', 0.25, 0, { transparent: true, opacity: 0.55 })); liquid.scale.set(0.86, 0.62, 0.86); liquid.position.y = -0.05;
+      g.add(body, shoulder, neck, cap, label, liquid);
     } else if (kind === 'food') {
-      g.add(new T.Mesh(new T.CylinderGeometry(0.13, 0.15, 0.07, 16), new T.MeshStandardMaterial({ color: '#c98a3a', roughness: 0.75 })));
-      const bone = new T.Mesh(new T.CylinderGeometry(0.025, 0.03, 0.16, 8), new T.MeshStandardMaterial({ color: '#e8d9b8', roughness: 0.9 }));
-      bone.rotation.z = Math.PI / 2.6; bone.position.set(0.14, 0.02, 0); g.add(bone);
+      const meat = new T.Mesh(G.meat, std('#c98a3a', 0.74, 0, { emissive: '#6f3511', emissiveIntensity: 0.18 }));
+      meat.scale.set(1.12, 1, 0.88); meat.rotation.z = 0.12; meat.rotation.y = -0.28;
+      const bone = new T.Mesh(G.bone, std('#e8d9b8', 0.86)); bone.position.set(0.16, 0.01, 0.035); bone.rotation.z = Math.PI / 2.8;
+      const eA = new T.Mesh(G.boneEnd, std('#e8d9b8', 0.86)); eA.position.set(0.235, 0.07, 0.035);
+      const eB = new T.Mesh(G.boneEnd, std('#e8d9b8', 0.86)); eB.position.set(0.19, -0.06, 0.035);
+      g.add(meat, bone, eA, eB);
+      for (let i = 0; i < 5; i++) { const c = new T.Mesh(G.crisp, std('#a86a24', 0.8)); c.position.set(-0.08 + i * 0.04, 0.045, (i % 2 ? 0.05 : -0.05)); g.add(c); }
     } else if (kind === 'camera') {
-      g.add(new T.Mesh(new T.BoxGeometry(0.2, 0.13, 0.1), new T.MeshStandardMaterial({ color: '#2b2b2e', roughness: 0.5, metalness: 0.3 })));
-      const lens = new T.Mesh(new T.CylinderGeometry(0.05, 0.06, 0.07, 14), new T.MeshStandardMaterial({ color: '#111', roughness: 0.2, metalness: 0.5 }));
-      lens.rotation.x = Math.PI / 2; lens.position.set(0, 0, 0.08); g.add(lens);
+      const body = new T.Mesh(G.camBody, std('#2b2b2e', 0.5, 0.3));
+      const lens = new T.Mesh(G.camLens, std('#111', 0.2, 0.5)); lens.rotation.x = Math.PI / 2; lens.position.set(0, 0, 0.08);
+      const ring = new T.Mesh(G.camRing, std('#8a8a90', 0.35, 0.7)); ring.position.set(0, 0, 0.11);
+      const flash = new T.Mesh(G.camFlash, std('#d8d8de', 0.3, 0.4, { emissive: '#333', emissiveIntensity: 0.3 })); flash.position.set(-0.07, 0.08, 0.04);
+      g.add(body, lens, ring, flash);
+    } else if (kind === 'backpack') {
+      const body = new T.Mesh(G.packBody, std('#8a6a3a', 0.94));
+      const flap = new T.Mesh(G.packFlap, std('#a27b45', 0.9)); flap.position.set(0, 0.13, 0.015);
+      const pocket = new T.Mesh(G.packPocket, std('#a27b45', 0.9)); pocket.position.set(0, -0.055, 0.105);
+      const sL = new T.Mesh(G.packStrap, std('#4d3821', 0.88)); sL.position.set(-0.115, 0, -0.105);
+      const sR = new T.Mesh(G.packStrap, std('#4d3821', 0.88)); sR.position.set(0.115, 0, -0.105);
+      g.add(body, flap, pocket, sL, sR);
     } else {
-      g.add(new T.Mesh(new T.CylinderGeometry(0.085, 0.085, 0.3, 16), new T.MeshStandardMaterial({ color: '#e8d27a', roughness: 0.5, metalness: 0.2 })));
-      const cap = new T.Mesh(new T.CylinderGeometry(0.05, 0.06, 0.07, 12), new T.MeshStandardMaterial({ color: '#554321', roughness: 0.55 }));
-      cap.position.y = 0.185; g.add(cap);
+      const body = new T.Mesh(G.canBody, std('#e8d27a', 0.48, 0.22, { emissive: '#72531c', emissiveIntensity: 0.12 }));
+      const cap = new T.Mesh(G.canCap, std('#554321', 0.52, 0.28)); cap.position.y = 0.19;
+      const band = new T.Mesh(G.canBand, std('#f5e9bb', 0.62, 0.04)); band.position.y = -0.015;
+      const nozzle = new T.Mesh(G.nozzle, std('#f5e9bb', 0.62)); nozzle.position.y = 0.24;
+      g.add(body, cap, band, nozzle);
     }
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     return g;
   }
   buildChunk(cx, cz) {
-    const T = this.THREE, S = this.size;
+    const T = this.THREE, S = this.size, G = geos(T);
     const layout = chunkLayout(this.seed, cx, cz);
     const g = new T.Group(); g.position.set(cx * S, 0, cz * S);
     const floor = new T.Mesh(new T.PlaneGeometry(S, S), this.material('floor', S / 2, S / 2));
-    floor.rotation.x = -Math.PI / 2; floor.position.set(S / 2, 0, S / 2);
+    floor.rotation.x = -Math.PI / 2; floor.position.set(S / 2, 0, S / 2); floor.receiveShadow = true;
     const ceil = new T.Mesh(new T.PlaneGeometry(S, S), this.material('ceiling', S / 2, S / 2));
     ceil.rotation.x = Math.PI / 2; ceil.position.set(S / 2, this.height, S / 2);
     g.add(floor, ceil);
@@ -117,59 +135,63 @@ export class ChunkWorld {
     const inst = new T.InstancedMesh(new T.BoxGeometry(1, this.height, 1), this.material('wall', 1, this.height / 2), cells.length);
     const m4 = new T.Matrix4();
     cells.forEach(([x, z], i) => { m4.makeTranslation(x + 0.5, this.height / 2, z + 0.5); inst.setMatrixAt(i, m4); });
-    inst.instanceMatrix.needsUpdate = true; g.add(inst);
+    inst.instanceMatrix.needsUpdate = true;
+    inst.castShadow = true; inst.receiveShadow = true;
+    inst.computeBoundingSphere();
+    g.add(inst);
     const ar = prng('arrows|' + this.seed + '|' + cx + '|' + cz);
+    const decals = [];
     for (let z = 1; z < S - 1; z++) for (let x = 1; x < S - 1; x++) {
-      if (!layout.walls[idx(x, z)] || !ar.chance(0.10)) continue;
+      if (!layout.walls[idx(x, z)] || !ar.chance(0.1)) continue;
       const dirs = [[1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2], [0, 1, 0], [0, -1, Math.PI]];
       const open = dirs.filter(d => this.freeCell(layout, x + d[0], z + d[1]));
       if (!open.length) continue;
       const d = open[ar.int(open.length)];
-      const am = new T.Mesh(new T.PlaneGeometry(0.95, 0.48), new T.MeshBasicMaterial({ color: '#0b0b0b', map: arrowTexture(T), transparent: true, alphaTest: 0.05, depthWrite: false, side: T.DoubleSide }));
-      am.position.set(x + 0.5 + d[0] * 0.51, 1.5, z + 0.5 + d[1] * 0.51);
-      am.rotation.y = d[2];
-      am.rotateZ(ar.chance(0.5) ? 0 : Math.PI);
-      g.add(am);
+      decals.push({ x: x + 0.5 + d[0] * 0.51, z: z + 0.5 + d[1] * 0.51, rot: d[2], flip: ar.chance(0.5) });
     }
-    for (const room of layout.rooms) this.addLamp(g, room.x + 0.5, room.z + 0.5);
-    for (const gate of GATES) {
-      this.addSign(g, gate + 0.5, 1.2, 0, '#7fff9f', '→');
-      this.addSign(g, gate + 0.5, S - 1.2, Math.PI, '#7fff9f', '→');
-      this.addSign(g, 1.2, gate + 0.5, Math.PI / 2, '#ffcf4a', '→');
-      this.addSign(g, S - 1.2, gate + 0.5, -Math.PI / 2, '#ffcf4a', '→');
+    if (decals.length) {
+      const aim = new T.InstancedMesh(G.arrow, this.arrowMat, decals.length);
+      const q = new T.Quaternion(), e = new T.Euler(), p = new T.Vector3(), sc = new T.Vector3(1, 1, 1);
+      decals.forEach((d, i) => {
+        e.set(0, d.rot, d.flip ? Math.PI : 0, 'YXZ'); q.setFromEuler(e); p.set(d.x, 1.5, d.z);
+        m4.compose(p, q, sc); aim.setMatrixAt(i, m4);
+      });
+      aim.instanceMatrix.needsUpdate = true; aim.computeBoundingSphere();
+      g.add(aim);
+    }
+    if (layout.rooms.length) {
+      const lamps = new T.InstancedMesh(G.lamp, this.lampMat, layout.rooms.length);
+      const q = new T.Quaternion().setFromEuler(new T.Euler(-Math.PI / 2, 0, 0));
+      const p = new T.Vector3(), sc = new T.Vector3(1, 1, 1);
+      layout.rooms.forEach((rm, i) => { p.set(rm.x + 0.5, this.height - 0.03, rm.z + 0.5); m4.compose(p, q, sc); lamps.setMatrixAt(i, m4); });
+      lamps.instanceMatrix.needsUpdate = true; lamps.computeBoundingSphere();
+      g.add(lamps);
     }
     const r = prng('items|' + this.seed + '|' + cx + '|' + cz);
     const items = [];
     if (r.chance(0.55) && layout.rooms.length) {
-      // Candidates stay within a room's core and require a clear 3x3 neighbourhood.
-      // This excludes one-cell corridors and keeps at least 0.4 studs of wall clearance.
       const candidates = [];
       const seen = new Set();
       for (const room of layout.rooms) {
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          const x = room.x + dx, z = room.z + dz;
-          const key = x + '|' + z;
+          const x = room.x + dx, z = room.z + dz, key = x + '|' + z;
           if (seen.has(key) || x < 1 || z < 1 || x >= S - 1 || z >= S - 1) continue;
           seen.add(key);
           let clear = true;
-          for (let nz = -1; nz <= 1 && clear; nz++) for (let nx = -1; nx <= 1; nx++) {
-            if (layout.walls[idx(x + nx, z + nz)]) { clear = false; break; }
-          }
+          for (let nz = -1; nz <= 1 && clear; nz++) for (let nx = -1; nx <= 1; nx++) if (layout.walls[idx(x + nx, z + nz)]) { clear = false; break; }
           if (clear) candidates.push([x, z]);
         }
       }
-      // One pickup per chunk plus the candidate margin guarantees >= 3 studs
-      // between neighboring chunks; selection never depends on stream order.
       if (candidates.length) {
         const [fx, fz] = candidates[r.int(candidates.length)];
         const roll = r.next();
-        const kind = roll < 0.4 ? 'water' : roll < 0.7 ? 'food' : roll < 0.9 ? 'spraycan' : 'camera';
+        const kind = roll < 0.34 ? 'water' : roll < 0.62 ? 'food' : roll < 0.8 ? 'spraycan' : roll < 0.92 ? 'camera' : 'backpack';
         const id = 'ab_' + cx + '_' + cz;
         if (!this.taken.has(id)) {
           const mesh = this.pickupMesh(kind);
-          // Procedural rooms have no furniture surface; rest each model on the floor.
-          const itemY = kind === 'food' ? 0.04 : kind === 'camera' ? 0.07 : 0.17;
+          const itemY = kind === 'food' ? 0.04 : kind === 'camera' ? 0.07 : kind === 'backpack' ? 0.17 : 0.17;
           mesh.position.set(fx + 0.5, itemY, fz + 0.5);
+          mesh.rotation.y = r.next() * Math.PI * 2;
           g.add(mesh);
           items.push({ id, type: 'item', x: cx * S + fx + 0.5, z: cz * S + fz + 0.5, data: { kind, water: 1, count: 1 }, mesh, taken: false });
         }
@@ -188,7 +210,7 @@ export class ChunkWorld {
     for (let dx = -this.view; dx <= this.view; dx++) for (let dz = -this.view; dz <= this.view; dz++) need.add(keyOf(cx + dx, cz + dz));
     for (const [k, c] of [...this.chunks]) if (!need.has(k)) {
       this.root.remove(c.group);
-      c.group.traverse(o => { o.geometry?.dispose?.(); });
+      c.group.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
       for (const it of c.items) it.mesh.traverse(m => { if (m.isMesh) m.material?.dispose?.(); });
       this.chunks.delete(k);
     }
@@ -220,11 +242,13 @@ export class ChunkWorld {
   dispose() {
     for (const [, c] of this.chunks) {
       this.root.remove(c.group);
-      c.group.traverse(o => { o.geometry?.dispose?.(); });
+      c.group.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
       for (const it of c.items) it.mesh.traverse(m => { if (m.isMesh) m.material?.dispose?.(); });
     }
     this.chunks.clear(); this.interactables = [];
     for (const m of this.matCache.values()) m.dispose();
-    this.matCache.clear(); this.scene.remove(this.root);
+    this.matCache.clear();
+    this.arrowMat.dispose(); this.lampMat.dispose();
+    this.scene.remove(this.root);
   }
 }

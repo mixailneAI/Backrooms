@@ -110,7 +110,8 @@
 </div>
 
 <div id="wake" class="overlay wake" hidden><section class="dialog-card"><div class="eyebrow">ПРОБУЖДЕНИЕ</div><h2>Ты открываешь глаза…</h2><p>Потолок. Гул ламп. Рядом записка.</p></section></div>
- <canvas id="game" touch-action="none" aria-label="Игровой мир BACKROOMS"></canvas>
+ <div id="boot-screen" class="boot-screen"><div class="boot-card"><div class="boot-logo">BACKROOMS</div><div class="boot-sub">ПОДГОТОВКА СЕКТОРА</div><div class="boot-track"><i id="boot-bar"></i></div><div id="boot-status" class="boot-status">Инициализация…</div><button id="boot-enter" class="btn primary boot-enter" type="button" hidden>ВОЙТИ В СЕКТОР</button></div></div>
+<canvas id="game" touch-action="none" aria-label="Игровой мир BACKROOMS"></canvas>
 <div id="net-status" class="net-status" hidden aria-live="polite">
   <b id="net-room-code">ROOM</b><span id="net-player-count">1/4</span><small id="net-role">ИГРОК</small>
 </div>
@@ -132,6 +133,7 @@
     <button id="chat-send" type="submit" aria-label="Отправить сообщение"><svg><use href="#g-play"/></svg></button>
   </form>
 </section>
+<div id="sys-feed" class="sys-feed" hidden aria-live="polite"><span class="sys-feed-tag">СИСТЕМА</span><span id="sys-feed-text"></span></div>
 <div id="fx" class="fx" aria-hidden="true"></div>
 
 <aside id="side" aria-label="Состояние персонажа">
