@@ -322,6 +322,12 @@ export function createGame(ctx) {
     trails?.update?.(dt);
     if (entity) entity.update(dt, camera.pos(), running && !paused, trails?.latest?.(12) || null);
     if (chunkWorld) { const cp = camera.pos(); chunkWorld.pos.x = cp.x; chunkWorld.pos.z = cp.z; const ccx = chunkWorld.center.cx, ccz = chunkWorld.center.cz; chunkWorld.stream(); interact.setItems(chunkWorld.interactables || []); if (chunkWorld.center.cx !== ccx || chunkWorld.center.cz !== ccz) render?.invalidateShadows?.(); }
+    if (config && config.chunked && !entity && time > 25 && Math.random() < dt * 0.06) {
+      const pp = camera.pos();
+      const ang = camera.yaw + Math.PI + (Math.random() - 0.5);
+      const d = 18 + Math.random() * 10;
+      entity = createEntity(THREE, render.scene, { x: pp.x + Math.sin(ang) * d, z: pp.z + Math.cos(ang) * d, speed: 1.7, onKill: () => die('бактерия'), onScream: () => events.emit('entity-scream'), onKnock: () => events.emit('entity-knock') });
+    }
     const actions = input.consumeActions();
     for (const a of actions) {
       if (a === 'interact') {

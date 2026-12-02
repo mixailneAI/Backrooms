@@ -229,6 +229,31 @@ async function main() {
       if (!accepted) showToast('Серверная точка занята; использована безопасная точка комнаты', 'system');
     }
 
+    function makeNameTag(text) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+      const x = c.getContext('2d');
+      x.fillStyle = 'rgba(0,0,0,0.45)'; x.fillRect(0, 0, 256, 64);
+      x.font = 'bold 28px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillStyle = '#7fff9f'; x.fillText(String(text).slice(0, 16), 128, 32);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+      sp.scale.set(1.6, 0.4, 1); sp.position.y = 2.1;
+      return sp;
+    }
+    const remoteTargets = new Map();
+    let remoteRafAlive = true;
+    function interpRemote() {
+      if (!remoteRafAlive) return;
+      for (const [id, mesh] of remotePlayers) {
+        const t = remoteTargets.get(id);
+        if (!t) continue;
+        mesh.position.x += (t.x - mesh.position.x) * 0.25;
+        mesh.position.z += (t.z - mesh.position.z) * 0.25;
+        mesh.rotation.y += (t.yaw - mesh.rotation.y) * 0.25;
+      }
+      requestAnimationFrame(interpRemote);
+    }
+    requestAnimationFrame(interpRemote);
     function updateNetworkStatus() {
       const panel = $('net-status');
       if (!panel || !net) { if (panel) panel.hidden = true; return; }
@@ -414,11 +439,13 @@ async function main() {
           const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), new THREE.MeshStandardMaterial({ color: '#4a4028', roughness: 0.9 }));
           head.position.y = 1.62;
           mesh.add(body, head);
-          render.scene.add(mesh);
+          const rp = (net.roster || []).find(p => p.id === message.id);
+mesh.add(makeNameTag(rp?.name || 'Странник'));
+render.scene.add(mesh);
           remotePlayers.set(message.id, mesh);
         }
-        mesh.position.set(message.x, 0, message.z);
-        mesh.rotation.y = message.yaw || 0;
+        remoteTargets.set(message.id, { x: Number(message.x) || 0, z: Number(message.z) || 0, yaw: Number(message.yaw) || 0 }); if (!mesh.userData.init) { mesh.userData.init = true; mesh.position.set(Number(message.x) || 0, 0, Number(message.z) || 0); mesh.rotation.y = Number(message.yaw) || 0; }
+        // yaw интерполируется в interpRemote
       });
       net.events.on('roster', message => {
         const ids = new Set((message.roster || []).map(player => player.id));
@@ -427,10 +454,11 @@ async function main() {
             render.scene.remove(mesh);
             mesh.traverse(object => {
               object.geometry?.dispose?.();
-              if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose?.();
+              if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) { material.map?.dispose?.(); material.dispose?.(); }
             });
             remotePlayers.delete(id);
             remoteTrailPositions.delete(id);
+remoteTargets.delete(id);
           }
         }
         renderNetworkRoster(message.roster || []);
@@ -785,10 +813,12 @@ initSwUpdate(window, document, 'update-toast');
         render.scene.remove(mesh);
         mesh.traverse(object => {
           object.geometry?.dispose?.();
-          if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) material.dispose?.();
+          if (object.material) for (const material of Array.isArray(object.material) ? object.material : [object.material]) { material.map?.dispose?.(); material.dispose?.(); }
         });
       }
-      remotePlayers.clear();
+      remoteRafAlive = false;
+remoteTargets.clear();
+remotePlayers.clear();
       remoteTrailPositions.clear();
       game.dispose?.();
       audio.dispose?.();
